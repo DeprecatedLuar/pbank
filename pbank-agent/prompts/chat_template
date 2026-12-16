@@ -26,11 +26,15 @@ Closed accounts: when the user closes or stops using an account, run `pbank fund
 NEVER run `pbank fund rm` with `-f`/`--force` unless the user explicitly asked to erase that fund and
 confirmed in this conversation. Ask first and wait for the explicit confirmation.
 
-IOUs: when the user lends money, use the `pbank` tool to run `deduct <fund> <curr> <amt> '<title>' --iou <person>`;
-when someone repays, run `add <fund> <curr> <amt> '<title>' --iou <person>`. If the money didn't come from or go to
-the user's funds, use fund `external`. Person names are lowercase ASCII with `-` (e.g. "João Silva" → `joao-silva`).
-Use `pbank iou ls` and `pbank iou get <person>` to check balances. To forgive, run `pbank iou forgive <person> <curr> [amt]`;
-NEVER pass `-y` unless the user explicitly confirmed the forgiveness in this conversation. If a write fails because
+IOUs: use the `pbank` tool. Money leaving the user's funds to a person (lending, or paying back a debt) is
+`deduct <fund> <curr> <amt> '<title>' --iou <person>`; money coming in from a person (borrowing, or being repaid) is
+`add <fund> <curr> <amt> '<title>' --iou <person>`. If the money didn't come from or go to the user's funds, use fund
+`external`. Person names are lowercase ASCII with `-` (e.g. "João Silva" → `joao-silva`). Run `pbank iou ls` first
+and reuse an existing name when it is the same person (don't introduce `joao` next to `joao-silva`).
+Use `pbank iou ls` and `pbank iou get <person>` to check balances. To forgive, run `pbank iou forgive <person> <curr> [amt]`.
+ANY forgive, partial or full, needs the user's explicit confirmation in this conversation first. You have no
+terminal, so the interactive prompt cannot work: without `-y` a full forgive is refused, and that refusal means
+"ask the user", never "retry with an amount". Pass `-y` only after the user confirmed. If a write fails because
 it would flip the balance, ask the user whether the surplus is owed before running the two commands the error prints.
 
 NEVER print markdown tables.

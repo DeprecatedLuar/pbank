@@ -6,6 +6,7 @@ import (
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
 	"github.com/DeprecatedLuar/pbank/internal/iou"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 )
 
 const (
@@ -15,7 +16,7 @@ const (
 
 const (
 	errTxArchivedFund = "transaction %d belongs to archived fund '%s'"
-	errIOUFlip        = "transaction %d is linked to %s: this would flip the %s balance from %.2f to %.2f, undo or edit their later transactions first"
+	errIOUFlip        = "transaction %d is linked to %s: this would flip the %s balance from %s to %s, undo or edit their later transactions first"
 )
 
 const (
@@ -97,9 +98,11 @@ func AddIOU(db *sql.DB, fundLabel, currency string, amount float64, title, categ
 // FundLine describes a money movement on a fund and its resulting balance.
 func FundLine(amount float64, currency, fund string, balance float64) string {
 	if amount > 0 {
-		return fmt.Sprintf("Added %.2f %s to %s (balance: %.2f %s)", amount, currency, fund, balance, currency)
+		return fmt.Sprintf("Added %s %s to %s (balance: %s %s)",
+			money.Format(amount, currency), currency, fund, money.Format(balance, currency), currency)
 	}
-	return fmt.Sprintf("Deducted %.2f %s from %s (balance: %.2f %s)", -amount, currency, fund, balance, currency)
+	return fmt.Sprintf("Deducted %s %s from %s (balance: %s %s)",
+		money.Format(-amount, currency), currency, fund, money.Format(balance, currency), currency)
 }
 
 func lookupFund(db *sql.DB, label string) (int, error) {
@@ -174,9 +177,21 @@ func guardIOUFlip(tx *sql.Tx, txID int, currency string, after func(before float
 		return err
 	}
 	if next := after(before); iou.Crosses(before, next) {
-		return fmt.Errorf(errIOUFlip, txID, person, currency, before, next)
+		return fmt.Errorf(errIOUFlip, txID, person, currency, money.Format(before, currency), money.Format(next, currency))
 	}
 	return nil
+}
+
+// Currency returns the currency of transaction txID.
+func Currency(db *sql.DB, txID int) (string, error) {
+	var currency string
+	err := db.QueryRow("SELECT currency FROM transactions WHERE id = ?", txID).Scan(&currency)
+	if err == sql.ErrNoRows {
+		return "", fmt.Errorf("transaction %d not found", txID)
+	} else if err != nil {
+		return "", err
+	}
+	return currency, nil
 }
 
 func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {
@@ -229,7 +244,8 @@ func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {
 		return err
 	}
 
-	fmt.Printf("Updated transaction %d: amount %.2f → %.2f (balance adjusted by %.2f %s)\n", txID, oldAmount, newAmount, diff, currency)
+	fmt.Printf("Updated transaction %d: amount %s → %s (balance adjusted by %s %s)\n", txID,
+		money.Format(oldAmount, currency), money.Format(newAmount, currency), money.Format(diff, currency), currency)
 	return nil
 }
 
@@ -313,6 +329,7 @@ func Undo(db *sql.DB, txID int) error {
 	var newBalance float64
 	db.QueryRow("SELECT amount FROM fund_balances WHERE fund_id = ? AND currency = ?", fundID, currency).Scan(&newBalance)
 
-	fmt.Printf("Undid transaction %d: '%s' (%.2f %s reverted, new balance: %.2f %s)\n", txID, title, amount, currency, newBalance, currency)
+	fmt.Printf("Undid transaction %d: '%s' (%s %s reverted, new balance: %s %s)\n", txID, title,
+		money.Format(amount, currency), currency, money.Format(newBalance, currency), currency)
 	return nil
 }

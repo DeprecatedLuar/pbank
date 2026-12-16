@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+
+	"github.com/DeprecatedLuar/pbank/internal/money"
 )
 
 const zeroRound = 8
@@ -24,7 +26,7 @@ type CrossError struct {
 }
 
 func (e *CrossError) Error() string {
-	return fmt.Sprintf("this would flip the %s balance with %s from %.2f", e.Currency, e.Person, e.Balance)
+	return fmt.Sprintf("this would flip the %s balance with %s from %s", e.Currency, e.Person, money.Format(e.Balance, e.Currency))
 }
 
 func ValidatePerson(name string) error {

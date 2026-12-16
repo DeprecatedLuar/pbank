@@ -1,10 +1,11 @@
 module github.com/DeprecatedLuar/pbank
 
-go 1.25.5
+go 1.26.0
 
 require (
 	github.com/DeprecatedLuar/gohelp-luar v0.6.0
 	golang.org/x/term v0.27.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.51.0
 )
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
 	"github.com/DeprecatedLuar/pbank/internal/iou"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 	"github.com/DeprecatedLuar/pbank/internal/transactions"
 )
 
@@ -48,17 +49,16 @@ const (
 	msgNoOpenIOUs     = "No open IOUs"
 	promptForgiveAll  = "Forgive all: %s?"
 	fmtPersonHeader   = "%s:\n"
-	fmtBalanceLine    = "  %s: %.2f\n"
+	fmtBalanceLine    = "  %s: %s\n"
 	headerIOUGet      = "ID\tDate\tFund\tCurrency\tAmount\tBalance\tTitle"
-	fmtIOUGetRow      = "%d\t%s\t%s\t%s\t%.2f\t%.2f\t%s\n"
-	fmtOwesYou        = "%s owes you %.2f %s"
-	fmtYouOwe         = "you owe %s %.2f %s"
+	fmtIOUGetRow      = "%d\t%s\t%s\t%s\t%s\t%s\t%s\n"
+	fmtOwesYou        = "%s owes you %s %s"
+	fmtYouOwe         = "you owe %s %s %s"
 	fmtSettled        = "%s is settled in %s"
-	fmtOwesYouOnly    = "%s owes you only %.2f %s"
-	fmtYouOweOnly     = "you owe %s only %.2f %s"
+	fmtOwesYouOnly    = "%s owes you only %s %s"
+	fmtYouOweOnly     = "you owe %s only %s %s"
 	fmtSplitError     = "%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed"
 	fmtSplitLine      = "  pbank %s %s %s %s '%s' %s %s"
-	centsScale        = 100
 	floatBits         = 64
 	formatFloatNoExpo = 'f'
 	formatFloatMinPrc = -1
@@ -108,7 +108,7 @@ func iouLs(db *sql.DB) error {
 		if err := rows.Scan(&person, &currency, &balance); err != nil {
 			return err
 		}
-		if roundCents(balance) == 0 {
+		if money.Round(balance, currency) == 0 {
 			continue
 		}
 		found = true
@@ -119,7 +119,7 @@ func iouLs(db *sql.DB) error {
 			fmt.Printf(fmtPersonHeader, person)
 			current = person
 		}
-		fmt.Printf(fmtBalanceLine, currency, balance)
+		fmt.Printf(fmtBalanceLine, currency, money.Format(balance, currency))
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -159,7 +159,8 @@ func iouGet(db *sql.DB, person string) error {
 		}
 		found = true
 		running[currency] += amount
-		fmt.Fprintf(w, fmtIOUGetRow, id, date, fund, currency, amount, running[currency], title)
+		fmt.Fprintf(w, fmtIOUGetRow, id, date, fund, currency,
+			money.Format(amount, currency), money.Format(running[currency], currency), title)
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -175,7 +176,7 @@ func iouForgive(db *sql.DB, args []string) error {
 	if err := iou.ValidatePerson(person); err != nil {
 		return err
 	}
-	amount, hasAmount, yes, err := parseForgiveArgs(args[2:])
+	amount, hasAmount, yes, err := parseForgiveArgs(args[2:], currency)
 	if err != nil {
 		return err
 	}
@@ -184,7 +185,7 @@ func iouForgive(db *sql.DB, args []string) error {
 	if err != nil {
 		return err
 	}
-	if iou.Round(balance) == 0 {
+	if money.Round(balance, currency) == 0 {
 		return fmt.Errorf(errIOUNothing, describeIOU(person, currency, balance))
 	}
 
@@ -226,12 +227,12 @@ func iouForgive(db *sql.DB, args []string) error {
 
 func describeOnly(person, currency string, balance float64) string {
 	if balance > 0 {
-		return fmt.Sprintf(fmtOwesYouOnly, person, balance, currency)
+		return fmt.Sprintf(fmtOwesYouOnly, person, money.Format(balance, currency), currency)
 	}
-	return fmt.Sprintf(fmtYouOweOnly, person, -balance, currency)
+	return fmt.Sprintf(fmtYouOweOnly, person, money.Format(-balance, currency), currency)
 }
 
-func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err error) {
+func parseForgiveArgs(args []string, currency string) (amount float64, hasAmount, yes bool, err error) {
 	for _, arg := range args {
 		if arg == constants.FlagYes || arg == constants.FlagYesShort {
 			yes = true
@@ -240,7 +241,7 @@ func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err e
 		if hasAmount {
 			return 0, false, false, errors.New(usageIOUForgive)
 		}
-		amount, err = parseAmount(arg)
+		amount, err = parseAmount(arg, currency)
 		if err != nil {
 			return 0, false, false, err
 		}
@@ -250,11 +251,11 @@ func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err e
 }
 
 func describeIOU(person, currency string, balance float64) string {
-	switch rounded := roundCents(balance); {
+	switch rounded := money.Round(balance, currency); {
 	case rounded > 0:
-		return fmt.Sprintf(fmtOwesYou, person, balance, currency)
+		return fmt.Sprintf(fmtOwesYou, person, money.Format(balance, currency), currency)
 	case rounded < 0:
-		return fmt.Sprintf(fmtYouOwe, person, -balance, currency)
+		return fmt.Sprintf(fmtYouOwe, person, money.Format(-balance, currency), currency)
 	default:
 		return fmt.Sprintf(fmtSettled, person, currency)
 	}
@@ -294,33 +295,31 @@ func splitError(verb, fund, currency string, amount float64, title string, cross
 	rest := amount - settle
 	quoted := strings.ReplaceAll(title, shellQuote, shellQuoteEsc)
 	line := func(x float64) string {
-		return fmt.Sprintf(fmtSplitLine, verb, fund, currency, formatAmount(x), quoted, constants.FlagIOU, cross.Person)
+		return fmt.Sprintf(fmtSplitLine, verb, fund, currency, formatAmount(x, currency), quoted, constants.FlagIOU, cross.Person)
 	}
 	return fmt.Errorf(fmtSplitError,
 		describeIOU(cross.Person, cross.Currency, cross.Balance), line(settle), line(rest), constants.FlagIOU)
 }
 
-func formatAmount(x float64) string {
-	return strconv.FormatFloat(iou.Round(x), formatFloatNoExpo, formatFloatMinPrc, floatBits)
+func formatAmount(x float64, currency string) string {
+	return strconv.FormatFloat(money.Round(x, currency), formatFloatNoExpo, formatFloatMinPrc, floatBits)
 }
 
 func positiveFinite(amount float64) bool {
 	return amount > 0 && !math.IsNaN(amount) && !math.IsInf(amount, 0)
 }
 
-// roundCents rounds x to the precision shown to the user.
-func roundCents(x float64) float64 {
-	return math.Round(x*centsScale) / centsScale
-}
-
-// parseAmount parses a finite amount.
-func parseAmount(s string) (float64, error) {
+// parseAmount parses a finite amount within the decimals currency allows.
+func parseAmount(s, currency string) (float64, error) {
 	amount, err := strconv.ParseFloat(s, floatBits)
 	if err != nil {
 		return 0, fmt.Errorf(errAmountInvalid, err)
 	}
 	if math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return 0, errors.New(errAmountNotFinite)
+	}
+	if err := money.Validate(amount, currency); err != nil {
+		return 0, err
 	}
 	return amount, nil
 }

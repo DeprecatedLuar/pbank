@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 )
 
 func HandleBalance(db *sql.DB, args []string) error {
@@ -73,7 +74,7 @@ func HandleBalance(db *sql.DB, args []string) error {
 			currentFund = fund
 		}
 
-		fmt.Printf("  %s: %v\n", currency, amount)
+		fmt.Printf("  %s: %s\n", currency, money.Format(amount, currency))
 	}
 
 	if !hasBalances {

@@ -46,7 +46,11 @@ func HandleEdit(db *sql.DB, args []string) error {
 	}
 
 	if field == fieldAmount {
-		amount, err := parseAmount(value)
+		currency, err := transactions.Currency(db, txID)
+		if err != nil {
+			return err
+		}
+		amount, err := parseAmount(value, currency)
 		if err != nil {
 			return err
 		}

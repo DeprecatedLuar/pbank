@@ -190,7 +190,7 @@ func TestCLI(t *testing.T) {
 			fail(args("iou", "forgive", "joao", "USD", "--yes"), "nothing to forgive: joao is settled in USD"),
 			{args: args("iou", "forgive", "rui", "BRL", "--yes"), stdout: "rui is settled in BRL\n"},
 			{args: args("iou", "ls"), stdout: "No open IOUs\n"},
-			{args: args("balance"), stdout: "wallet:\n  BRL: -70\n"},
+			{args: args("balance"), stdout: "wallet:\n  BRL: -70.00\n"},
 		}},
 		{"iou without subcommand", []step{
 			{args: args("iou"), code: 1},
@@ -210,6 +210,16 @@ func TestCLI(t *testing.T) {
 			ok(args("fund", "rm", "temp", "-fy"), "Fund 'temp' erased"),
 			ok(args("iou", "ls"), "No open IOUs"),
 			ok(args("fund", "list"), "No funds found"),
+		}},
+		{"currency decimals", []step{
+			addWallet,
+			fail(args("add", "wallet", "BRL", "33.333", "Dinner"), "BRL allows at most 2 decimals: 33.333"),
+			fail(args("deduct", "wallet", "JPY", "1.5", "Snack"), "JPY allows at most 0 decimals: 1.5"),
+			ok(args("add", "wallet", "BRL", "33.33", "Dinner"), "Added 33.33 BRL"),
+			fail(args("edit", "1", "amount", "1.234"), "BRL allows at most 2 decimals: 1.234"),
+			ok(args("add", "wallet", "BTC", "0.00012345", "Sats"), "Added 0.00012345 BTC"),
+			{args: args("balance"), stdout: "wallet:\n  BRL: 33.33\n  BTC: 0.00012345\n"},
+			ok(args("history"), "33.33", "0.00012345"),
 		}},
 		{"help", []step{
 			fail(args("help", "fnd"), `unknown topic "fnd"`),

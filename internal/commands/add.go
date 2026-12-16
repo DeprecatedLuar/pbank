@@ -22,7 +22,7 @@ func HandleAdd(db *sql.DB, args []string) error {
 
 	fund := args[0]
 	currency := strings.ToUpper(args[1])
-	amount, err := parseAmount(args[2])
+	amount, err := parseAmount(args[2], currency)
 	if err != nil {
 		return err
 	}

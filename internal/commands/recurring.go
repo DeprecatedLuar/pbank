@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 	"github.com/DeprecatedLuar/pbank/internal/recurring"
 	"github.com/DeprecatedLuar/pbank/internal/transactions"
 )
@@ -81,7 +82,7 @@ func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 		return err
 	}
 	currency := strings.ToUpper(args[1])
-	amount, err := parseAmount(args[2])
+	amount, err := parseAmount(args[2], currency)
 	if err != nil {
 		return err
 	}
@@ -145,7 +146,7 @@ func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 
 func recurringDeduct(db *sql.DB, args []string, chargeToday bool) error {
 	// Parse amount and negate it
-	amount, err := parseAmount(args[2])
+	amount, err := parseAmount(args[2], strings.ToUpper(args[1]))
 	if err != nil {
 		return err
 	}
@@ -224,8 +225,8 @@ func recurringList(db *sql.DB, args []string) error {
 			lastChargedStr = "never"
 		}
 
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%.2f\t%d\t%s\t%s\t%s\n",
-			id, fund, currency, name, amount, billingDay, lastChargedStr, nextBilling, status)
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n",
+			id, fund, currency, name, money.Format(amount, currency), billingDay, lastChargedStr, nextBilling, status)
 	}
 
 	w.Flush()

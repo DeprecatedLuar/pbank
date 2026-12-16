@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 	"github.com/DeprecatedLuar/pbank/internal/transactions"
 )
 
@@ -138,7 +139,7 @@ func listHistory(db *sql.DB, args []string) error {
 			cat = category.String
 		}
 
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%.2f\t%s\t%s\n", id, date, fund, currency, amount, title, cat)
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", id, date, fund, currency, money.Format(amount, currency), title, cat)
 		count++
 	}
 	w.Flush()

@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 )
 
 // API configuration
@@ -24,7 +25,6 @@ const (
 // Display formatting
 const (
 	valueTabPad   = 2
-	decimalFormat = "%.2f"
 	valueNotAvail = "N/A"
 )
 
@@ -147,14 +147,14 @@ func HandleNetworth(db *sql.DB, args []string) error {
 		var numericValue float64
 
 		if b.Currency == targetCurrency {
-			convertedValue = fmt.Sprintf(decimalFormat, b.Amount)
+			convertedValue = money.Format(b.Amount, targetCurrency)
 			numericValue = b.Amount
 		} else if rate, ok := cryptoRates[b.Currency]; ok {
 			numericValue = b.Amount * rate
-			convertedValue = fmt.Sprintf(decimalFormat, numericValue)
+			convertedValue = money.Format(numericValue, targetCurrency)
 		} else if rate, ok := fiatRates[b.Currency]; ok {
 			numericValue = b.Amount * rate
-			convertedValue = fmt.Sprintf(decimalFormat, numericValue)
+			convertedValue = money.Format(numericValue, targetCurrency)
 		} else {
 			convertedValue = valueNotAvail
 		}
@@ -163,7 +163,7 @@ func HandleNetworth(db *sql.DB, args []string) error {
 			total += numericValue
 		}
 
-		fmt.Fprintf(w, "%s\t%s\t%v\t%s\n", b.Fund, b.Currency, b.Amount, convertedValue)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", b.Fund, b.Currency, money.Format(b.Amount, b.Currency), convertedValue)
 	}
 
 	fmt.Fprintln(w, "----\t--------\t------\t---------")
@@ -171,7 +171,7 @@ func HandleNetworth(db *sql.DB, args []string) error {
 	if usedFallback {
 		totalPrefix = "~"
 	}
-	fmt.Fprintf(w, "Total\t\t\t"+totalPrefix+decimalFormat+" %s\n", total, targetCurrency)
+	fmt.Fprintf(w, "Total\t\t\t%s%s %s\n", totalPrefix, money.Format(total, targetCurrency), targetCurrency)
 	w.Flush()
 
 	return nil

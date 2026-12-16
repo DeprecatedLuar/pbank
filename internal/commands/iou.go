@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
@@ -17,10 +18,14 @@ const (
 	verbAdd         = "add"
 	verbDeduct      = "deduct"
 	errIOURecurring = "%s cannot be combined with --recurring"
+	errIOUPerson    = "%s requires a person"
+	errIOUAmount    = "amount must be positive with %s"
+	shellQuote      = "'"
+	shellQuoteEsc   = `'\''`
 )
 
 func describeIOU(person, currency string, balance float64) string {
-	rounded := roundZero(balance)
+	rounded := iou.Round(balance)
 	switch {
 	case rounded > 0:
 		return fmt.Sprintf("%s owes you %.2f %s", person, balance, currency)
@@ -35,6 +40,9 @@ func describeIOU(person, currency string, balance float64) string {
 func addWithIOU(db *sql.DB, verb, fund, currency string, amount float64, title, category, notes, person string) error {
 	if err := iou.ValidatePerson(person); err != nil {
 		return err
+	}
+	if amount <= 0 {
+		return fmt.Errorf(errIOUAmount, constants.FlagIOU)
 	}
 	signed := amount
 	if verb == verbDeduct {
@@ -60,18 +68,14 @@ func addWithIOU(db *sql.DB, verb, fund, currency string, amount float64, title, 
 func splitError(verb, fund, currency string, amount float64, title string, cross *iou.CrossError) error {
 	settle := math.Abs(cross.Balance)
 	rest := amount - settle
+	quoted := strings.ReplaceAll(title, shellQuote, shellQuoteEsc)
 	line := func(x float64) string {
-		return fmt.Sprintf("  pbank %s %s %s %s '%s' %s %s", verb, fund, currency, formatAmount(x), title, constants.FlagIOU, cross.Person)
+		return fmt.Sprintf("  pbank %s %s %s %s '%s' %s %s", verb, fund, currency, formatAmount(x), quoted, constants.FlagIOU, cross.Person)
 	}
 	return fmt.Errorf("%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed",
 		describeIOU(cross.Person, cross.Currency, cross.Balance), line(settle), line(rest), constants.FlagIOU)
 }
 
 func formatAmount(x float64) string {
-	return strconv.FormatFloat(roundZero(x), 'f', -1, 64)
-}
-
-func roundZero(x float64) float64 {
-	scale := math.Pow10(zeroBalanceRound)
-	return math.Round(x*scale) / scale
+	return strconv.FormatFloat(iou.Round(x), 'f', -1, 64)
 }

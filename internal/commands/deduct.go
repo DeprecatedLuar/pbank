@@ -39,7 +39,10 @@ func HandleDeduct(db *sql.DB, args []string) error {
 		} else if args[i] == constants.FlagNotes && i+1 < len(args) {
 			notes = args[i+1]
 			i++
-		} else if args[i] == constants.FlagIOU && i+1 < len(args) {
+		} else if args[i] == constants.FlagIOU {
+			if i+1 >= len(args) {
+				return fmt.Errorf(errIOUPerson, constants.FlagIOU)
+			}
 			person = args[i+1]
 			hasIOU = true
 			i++

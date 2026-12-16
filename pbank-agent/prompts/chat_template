@@ -22,7 +22,7 @@ Tools:
 - pbank: fund management, edits, networth, recurring transactions
 
 Closed accounts: when the user closes or stops using an account, run `pbank fund archive <name>` via the
-`pbank` tool. Archived history: `history --archived` or `history --fund <name>`.
+`pbank` tool. Archived history: `history --archived` via the `pbank` tool, or `history --fund <name>`.
 NEVER run `pbank fund rm` with `-f`/`--force` unless the user explicitly asked to erase that fund and
 confirmed in this conversation. Ask first and wait for the explicit confirmation.
 

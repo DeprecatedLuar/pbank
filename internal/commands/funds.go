@@ -104,8 +104,8 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 	return force, yes, nil
 }
 
-func confirmErase(label string, txCount int) (bool, error) {
-	fmt.Printf("Erase fund '%s' and its %d transactions, balances and recurring items? [y/N]: ", label, txCount)
+func confirmErase(label string, txCount, recurringCount int) (bool, error) {
+	fmt.Printf("Erase fund '%s' and its %d transactions, %d recurring items and balances? [y/N]: ", label, txCount, recurringCount)
 	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, fmt.Errorf("failed to read confirmation: %w", err)
@@ -123,7 +123,8 @@ func confirmErase(label string, txCount int) (bool, error) {
 
 func fundRm(db *sql.DB, label string, force, yes bool) error {
 	var fundID int
-	err := db.QueryRow("SELECT id FROM funds WHERE label = ?", label).Scan(&fundID)
+	var archived bool
+	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("fund '%s' not found", label)
 	} else if err != nil {
@@ -142,13 +143,20 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 
 	if !force {
 		if txCount > 0 || recurringCount > 0 {
-			return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Use 'pbank fund archive %s' to hide it, or %s to erase it", label, txCount, recurringCount, label, flagForce)
+			switch {
+			case archived:
+				return fmt.Errorf("fund '%s' is archived and has %d transactions and %d recurring items. Use %s to erase it", label, txCount, recurringCount, flagForce)
+			case recurringCount > 0:
+				return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Remove the recurring items with 'pbank recurring rm <id>' before archiving, or use %s to erase it", label, txCount, recurringCount, flagForce)
+			default:
+				return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Use 'pbank fund archive %s' to hide it, or %s to erase it", label, txCount, recurringCount, label, flagForce)
+			}
 		}
 	} else if !yes {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
 		}
-		confirmed, err := confirmErase(label, txCount)
+		confirmed, err := confirmErase(label, txCount, recurringCount)
 		if err != nil {
 			return err
 		}

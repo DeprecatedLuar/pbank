@@ -144,7 +144,7 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 	return root, []*gohelp.Page{fund, transactions, balance, edit, networth, recurring}
 }
 
-func HandleHelp(args []string) {
+func HandleHelp(args []string) error {
 	root, pages := buildHelp()
-	gohelp.Run(args, root, pages...)
+	return gohelp.Run(args, root, pages...)
 }

@@ -41,19 +41,32 @@ const (
 	flagHelpShort = "-h"
 )
 
+// showHelp prints a help page and returns the exit code; errors go to stderr.
+func showHelp(args []string) int {
+	if err := commands.HandleHelp(args); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return exitError
+	}
+	return exitSuccess
+}
+
+// showUsage prints a help page for a failed invocation and always returns exitError.
+func showUsage(args []string) int {
+	showHelp(args)
+	return exitError
+}
+
 // Run orchestrates the application flow and returns an exit code.
 // It sequences calls to handlers without containing business logic.
 func Run(args []string) int {
 	if len(args) < minArgs {
-		commands.HandleHelp([]string{})
-		return exitError
+		return showUsage([]string{})
 	}
 
 	cmd := args[cmdArgIdx]
 
 	if cmd == cmdHelp || cmd == flagHelp || cmd == flagHelpShort {
-		commands.HandleHelp(args[cmdArgIdx:])
-		return exitSuccess
+		return showHelp(args[cmdArgIdx:])
 	}
 
 	database, err := db.OpenDB()
@@ -77,8 +90,7 @@ func Run(args []string) int {
 	switch cmd {
 	case cmdFund:
 		if len(args) < minArgs+1 {
-			commands.HandleHelp([]string{cmdHelp, cmdFund})
-			return exitError
+			return showUsage([]string{cmdHelp, cmdFund})
 		}
 		if err := commands.HandleFund(database, args[argsOffset:]); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -116,8 +128,7 @@ func Run(args []string) int {
 		}
 	case cmdRecurring:
 		if len(args) < minArgs+1 {
-			commands.HandleHelp([]string{cmdHelp, cmdRecurring})
-			return exitError
+			return showUsage([]string{cmdHelp, cmdRecurring})
 		}
 		if err := commands.HandleRecurring(database, args[argsOffset:]); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
@@ -125,8 +136,7 @@ func Run(args []string) int {
 		}
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", cmd)
-		commands.HandleHelp([]string{})
-		return exitError
+		return showUsage([]string{})
 	}
 
 	return exitSuccess

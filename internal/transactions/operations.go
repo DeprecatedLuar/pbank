@@ -13,7 +13,10 @@ const (
 	initialBalance = 0
 )
 
-const errTxArchivedFund = "transaction %d belongs to archived fund '%s'"
+const (
+	errTxArchivedFund = "transaction %d belongs to archived fund '%s'"
+	errIOUFlip        = "transaction %d is linked to %s: this would flip the %s balance from %.2f to %.2f, undo or edit their later transactions first"
+)
 
 const (
 	fieldTitle    = "title"
@@ -157,6 +160,25 @@ func readBalance(tx *sql.Tx, fundID int, currency string) (float64, error) {
 	return balance, nil
 }
 
+// guardIOUFlip refuses a change to an IOU-linked transaction that would flip the person's balance.
+func guardIOUFlip(tx *sql.Tx, txID int, currency string, after func(before float64) float64) error {
+	person, linked, err := iou.LinkedPerson(tx, txID)
+	if err != nil {
+		return err
+	}
+	if !linked {
+		return nil
+	}
+	before, err := iou.Balance(tx, person, currency)
+	if err != nil {
+		return err
+	}
+	if next := after(before); iou.Crosses(before, next) {
+		return fmt.Errorf(errIOUFlip, txID, person, currency, before, next)
+	}
+	return nil
+}
+
 func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -184,6 +206,10 @@ func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {
 	}
 
 	diff := newAmount - oldAmount
+
+	if err := guardIOUFlip(tx, txID, currency, func(before float64) float64 { return before - diff }); err != nil {
+		return err
+	}
 
 	_, err = tx.Exec("UPDATE transactions SET amount = ? WHERE id = ?", newAmount, txID)
 	if err != nil {
@@ -260,6 +286,10 @@ func Undo(db *sql.DB, txID int) error {
 	}
 	if archived {
 		return fmt.Errorf(errTxArchivedFund, txID, fundLabel)
+	}
+
+	if err := guardIOUFlip(tx, txID, currency, func(before float64) float64 { return before + amount }); err != nil {
+		return err
 	}
 
 	_, err = tx.Exec("DELETE FROM transactions WHERE id = ?", txID)

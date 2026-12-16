@@ -131,6 +131,36 @@ func confirmErase(label string, txCount, recurringCount int) (bool, error) {
 	return false, nil
 }
 
+func rejectIOULinked(db *sql.DB, label string, fundID int) error {
+	rows, err := db.Query(`
+		SELECT DISTINCT i.person
+		FROM ious i
+		JOIN transactions t ON t.id = i.transaction_id
+		WHERE t.fund_id = ?
+		ORDER BY i.person
+	`, fundID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var people []string
+	for rows.Next() {
+		var person string
+		if err := rows.Scan(&person); err != nil {
+			return err
+		}
+		people = append(people, person)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(people) > 0 {
+		return fmt.Errorf("fund '%s' has transactions linked to IOUs (%s): erasing it would change those balances", label, strings.Join(people, ", "))
+	}
+	return nil
+}
+
 func fundRm(db *sql.DB, label string, force, yes bool) error {
 	if err := rejectReserved(label); err != nil {
 		return err
@@ -152,6 +182,12 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 	err = db.QueryRow("SELECT COUNT(*) FROM recurring_transactions WHERE fund_id = ?", fundID).Scan(&recurringCount)
 	if err != nil {
 		return err
+	}
+
+	if force {
+		if err := rejectIOULinked(db, label, fundID); err != nil {
+			return err
+		}
 	}
 
 	if !force {

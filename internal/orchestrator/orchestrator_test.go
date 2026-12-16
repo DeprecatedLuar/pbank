@@ -18,6 +18,7 @@ type step struct {
 	out    []string // stdout substrings
 	errOut []string // stderr substrings
 	absent []string // must not appear in stdout
+	silent bool     // stdout must be empty
 }
 
 // run executes pbank with args, stdin on /dev/null, and returns exit code, stdout and stderr.
@@ -82,6 +83,9 @@ func runSteps(t *testing.T, steps []step) {
 				t.Errorf("%s: stderr missing %q\ngot: %s", cmd, want, errOut)
 			}
 		}
+		if s.silent && out != "" {
+			t.Errorf("%s: stdout = %q, want empty", cmd, out)
+		}
 		for _, bad := range s.absent {
 			if strings.Contains(out, bad) {
 				t.Errorf("%s: stdout contains %q\ngot: %s", cmd, bad, out)
@@ -94,7 +98,9 @@ func args(s ...string) []string { return s }
 
 func ok(a []string, out ...string) step { return step{args: a, out: out} }
 
-func fail(a []string, errOut ...string) step { return step{args: a, code: 1, errOut: errOut} }
+func fail(a []string, errOut ...string) step {
+	return step{args: a, code: 1, errOut: errOut, silent: true}
+}
 
 func TestCLI(t *testing.T) {
 	addWallet := ok(args("fund", "add", "wallet"), "Fund 'wallet' added")

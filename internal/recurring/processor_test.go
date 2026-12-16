@@ -35,16 +35,38 @@ func openTestDB(t *testing.T) *sql.DB {
 
 func assertInvariant(t *testing.T, conn *sql.DB) {
 	t.Helper()
-	var cached, sum float64
-	err := conn.QueryRow(`
-		SELECT fb.amount, (SELECT SUM(t.amount) FROM transactions t
-		                   WHERE t.fund_id = fb.fund_id AND t.currency = fb.currency)
-		FROM fund_balances fb`).Scan(&cached, &sum)
+	rows, err := conn.Query(`
+		SELECT fb.fund_id, fb.currency, fb.amount,
+		       COALESCE((SELECT SUM(t.amount) FROM transactions t
+		                 WHERE t.fund_id = fb.fund_id AND t.currency = fb.currency), 0)
+		FROM fund_balances fb`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if math.Round(cached*invariantDPS) != math.Round(sum*invariantDPS) {
-		t.Errorf("balance %v != sum of transactions %v", cached, sum)
+	defer rows.Close()
+	for rows.Next() {
+		var fundID int
+		var currency string
+		var cached, sum float64
+		if err := rows.Scan(&fundID, &currency, &cached, &sum); err != nil {
+			t.Fatal(err)
+		}
+		if math.Round(cached*invariantDPS) != math.Round(sum*invariantDPS) {
+			t.Errorf("fund %d %s: balance %v != sum of transactions %v", fundID, currency, cached, sum)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var unbacked int
+	if err := conn.QueryRow(`
+		SELECT COUNT(*) FROM transactions t
+		WHERE NOT EXISTS (SELECT 1 FROM fund_balances fb WHERE fb.fund_id = t.fund_id AND fb.currency = t.currency)
+	`).Scan(&unbacked); err != nil {
+		t.Fatal(err)
+	}
+	if unbacked > 0 {
+		t.Errorf("%d transactions have no fund balance row", unbacked)
 	}
 }
 

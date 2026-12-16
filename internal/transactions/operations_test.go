@@ -110,6 +110,14 @@ func txCount(t *testing.T, conn *sql.DB) int {
 	return count(t, conn, "SELECT COUNT(*) FROM transactions")
 }
 
+func iouCount(t *testing.T, conn *sql.DB) int {
+	return count(t, conn, "SELECT COUNT(*) FROM ious")
+}
+
+func externalTxCount(t *testing.T, conn *sql.DB) int {
+	return count(t, conn, "SELECT COUNT(*) FROM transactions t JOIN funds f ON f.id = t.fund_id WHERE f.label = 'external'")
+}
+
 func lastTxID(t *testing.T, conn *sql.DB) int {
 	return count(t, conn, "SELECT MAX(id) FROM transactions")
 }
@@ -181,7 +189,7 @@ func TestAddIOU(t *testing.T) {
 		t.Fatalf("after repay 80: iou balance = %v, want 20", got)
 	}
 
-	before := txCount(t, conn)
+	before, beforeLinks := txCount(t, conn), iouCount(t, conn)
 	_, _, err := transactions.AddIOU(conn, "wallet", brl, 50, "t", "", "", testDate, "joao")
 	var cross *iou.CrossError
 	if !errors.As(err, &cross) {
@@ -193,8 +201,8 @@ func TestAddIOU(t *testing.T) {
 	if got := txCount(t, conn); got != before {
 		t.Errorf("flip wrote transactions: %d, want %d", got, before)
 	}
-	if got := count(t, conn, "SELECT COUNT(*) FROM ious"); got != before {
-		t.Errorf("flip wrote ious: %d, want %d", got, before)
+	if got := iouCount(t, conn); got != beforeLinks {
+		t.Errorf("flip wrote ious: %d, want %d", got, beforeLinks)
 	}
 	if got := iouBalance(t, conn, "joao"); got != 20 {
 		t.Errorf("after refused flip: iou balance = %v, want 20", got)
@@ -214,7 +222,14 @@ func TestAddIOU(t *testing.T) {
 	}
 	addIOU(t, conn, "wallet", 5, "ana")
 
+	beforeExternal := externalTxCount(t, conn)
 	addIOU(t, conn, "external", -40, "rui")
+	if got := externalTxCount(t, conn); got != beforeExternal+1 {
+		t.Errorf("external lend: external transactions = %d, want %d", got, beforeExternal+1)
+	}
+	if got := fundBalance(t, conn, "external", brl); got != -40 {
+		t.Errorf("external lend: external balance = %v, want -40", got)
+	}
 	if got := iouBalance(t, conn, "rui"); got != 40 {
 		t.Errorf("external lend: iou balance = %v, want 40", got)
 	}
@@ -242,7 +257,7 @@ func TestUndoAndUpdateAmount(t *testing.T) {
 	}
 	for _, tt := range refused {
 		t.Run(tt.name, func(t *testing.T) {
-			before := txCount(t, conn)
+			before, beforeLinks := txCount(t, conn), iouCount(t, conn)
 			err := tt.op()
 			if err == nil || !strings.Contains(err.Error(), "would flip") {
 				t.Fatalf("err = %v, want flip refusal", err)
@@ -255,6 +270,9 @@ func TestUndoAndUpdateAmount(t *testing.T) {
 			}
 			if got := txCount(t, conn); got != before {
 				t.Errorf("transactions = %d, want %d", got, before)
+			}
+			if got := iouCount(t, conn); got != beforeLinks {
+				t.Errorf("ious rows = %d, want %d", got, beforeLinks)
 			}
 			assertInvariant(t, conn)
 		})
@@ -285,7 +303,7 @@ func TestUndoAndUpdateAmount(t *testing.T) {
 			if got := iouBalance(t, conn, "joao"); got != tt.iouJoao {
 				t.Errorf("iou balance = %v, want %v", got, tt.iouJoao)
 			}
-			if got := count(t, conn, "SELECT COUNT(*) FROM ious"); got != tt.iouLinks {
+			if got := iouCount(t, conn); got != tt.iouLinks {
 				t.Errorf("ious rows = %d, want %d", got, tt.iouLinks)
 			}
 		})

@@ -79,7 +79,8 @@ func EnsureTables(db *sql.DB) error {
 	schema := `
 	CREATE TABLE IF NOT EXISTS funds (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		label TEXT NOT NULL UNIQUE
+		label TEXT NOT NULL UNIQUE,
+		archived INTEGER NOT NULL DEFAULT 0
 	);
 
 	CREATE TABLE IF NOT EXISTS fund_balances (
@@ -122,6 +123,18 @@ func EnsureTables(db *sql.DB) error {
 	_, err = db.Exec(schema)
 	if err != nil {
 		return fmt.Errorf("failed to create tables: %w", err)
+	}
+
+	var archivedCols int
+	err = db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('funds') WHERE name = 'archived'`).Scan(&archivedCols)
+	if err != nil {
+		return fmt.Errorf("failed to inspect funds table: %w", err)
+	}
+	if archivedCols == 0 {
+		_, err = db.Exec(`ALTER TABLE funds ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
+		if err != nil {
+			return fmt.Errorf("failed to add funds.archived column: %w", err)
+		}
 	}
 	return nil
 }

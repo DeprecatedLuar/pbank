@@ -15,22 +15,24 @@ import (
 
 // Fund command constants
 const (
-	minArgsFundAdd  = 2
-	minArgsFundRm   = 2
-	flagForce       = "--force"
-	flagForceShort  = "-f"
-	flagYes         = "--yes"
-	flagYesShort    = "-y"
-	flagForceYes    = "-fy"
-	flagYesForce    = "-yf"
-	tabWriterPad    = 2
-	answerYes       = "y"
-	answerYesLong   = "yes"
+	minArgsFundAdd     = 2
+	minArgsFundRm      = 2
+	minArgsFundArchive = 2
+	zeroBalanceRound   = 8
+	flagForce          = "--force"
+	flagForceShort     = "-f"
+	flagYes            = "--yes"
+	flagYesShort       = "-y"
+	flagForceYes       = "-fy"
+	flagYesForce       = "-yf"
+	tabWriterPad       = 2
+	answerYes          = "y"
+	answerYesLong      = "yes"
 )
 
 func HandleFund(db *sql.DB, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: pbank fund <add|rm|list>")
+		return fmt.Errorf("usage: pbank fund <add|rm|archive|unarchive|list>")
 	}
 
 	subcmd := args[0]
@@ -49,6 +51,16 @@ func HandleFund(db *sql.DB, args []string) error {
 			return err
 		}
 		return fundRm(db, args[1], force, yes)
+	case "archive":
+		if len(args) < minArgsFundArchive {
+			return fmt.Errorf("usage: pbank fund archive <label>")
+		}
+		return fundArchive(db, args[1])
+	case "unarchive":
+		if len(args) < minArgsFundArchive {
+			return fmt.Errorf("usage: pbank fund unarchive <label>")
+		}
+		return fundUnarchive(db, args[1])
 	case "list", "ls":
 		return fundList(db)
 	default:
@@ -57,7 +69,16 @@ func HandleFund(db *sql.DB, args []string) error {
 }
 
 func fundAdd(db *sql.DB, label string) error {
-	_, err := db.Exec("INSERT INTO funds (label) VALUES (?)", label)
+	var archived bool
+	err := db.QueryRow("SELECT archived FROM funds WHERE label = ?", label).Scan(&archived)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err == nil && archived {
+		return fmt.Errorf("fund '%s' is archived: use 'pbank fund unarchive %s'", label, label)
+	}
+
+	_, err = db.Exec("INSERT INTO funds (label) VALUES (?)", label)
 	if err != nil {
 		return fmt.Errorf("failed to add fund: %w", err)
 	}
@@ -145,6 +166,64 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 	} else {
 		fmt.Printf("Fund '%s' deleted\n", label)
 	}
+	return nil
+}
+
+func fundArchive(db *sql.DB, label string) error {
+	var fundID int
+	var archived bool
+	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("fund '%s' not found", label)
+	} else if err != nil {
+		return err
+	}
+	if archived {
+		return fmt.Errorf("fund '%s' is already archived", label)
+	}
+
+	var nonZero, recurringCount int
+	err = db.QueryRow("SELECT COUNT(*) FROM fund_balances WHERE fund_id = ? AND ROUND(amount, ?) != 0", fundID, zeroBalanceRound).Scan(&nonZero)
+	if err != nil {
+		return err
+	}
+	if nonZero > 0 {
+		return fmt.Errorf("fund '%s' has non-zero balances: archive requires all balances at zero", label)
+	}
+	err = db.QueryRow("SELECT COUNT(*) FROM recurring_transactions WHERE fund_id = ?", fundID).Scan(&recurringCount)
+	if err != nil {
+		return err
+	}
+	if recurringCount > 0 {
+		return fmt.Errorf("fund '%s' has %d recurring items: remove them with 'pbank recurring rm <id>' first", label, recurringCount)
+	}
+
+	_, err = db.Exec("UPDATE funds SET archived = 1 WHERE id = ?", fundID)
+	if err != nil {
+		return fmt.Errorf("failed to archive fund: %w", err)
+	}
+	fmt.Printf("Fund '%s' archived\n", label)
+	return nil
+}
+
+func fundUnarchive(db *sql.DB, label string) error {
+	var fundID int
+	var archived bool
+	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("fund '%s' not found", label)
+	} else if err != nil {
+		return err
+	}
+	if !archived {
+		return fmt.Errorf("fund '%s' is not archived", label)
+	}
+
+	_, err = db.Exec("UPDATE funds SET archived = 0 WHERE id = ?", fundID)
+	if err != nil {
+		return fmt.Errorf("failed to unarchive fund: %w", err)
+	}
+	fmt.Printf("Fund '%s' restored\n", label)
 	return nil
 }
 

@@ -15,6 +15,7 @@ const (
 	dataDir           = "pbank"
 	defaultDataSubdir = ".local/share"
 	dataDirPerm       = 0755
+	dsnPragmas        = "?_pragma=foreign_keys(1)"
 )
 
 // Environment variables
@@ -47,7 +48,7 @@ func OpenDB() (*sql.DB, error) {
 	if err := os.MkdirAll(dir, dataDirPerm); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", dbPath+dsnPragmas)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}

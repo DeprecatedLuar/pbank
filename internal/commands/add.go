@@ -42,6 +42,9 @@ func HandleAdd(db *sql.DB, args []string) error {
 			notes = args[i+1]
 			i++
 		} else if args[i] == constants.FlagIOU {
+			if hasIOU {
+				return fmt.Errorf(errIOURepeated, constants.FlagIOU)
+			}
 			if i+1 >= len(args) {
 				return fmt.Errorf(errIOUPerson, constants.FlagIOU)
 			}

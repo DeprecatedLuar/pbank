@@ -22,6 +22,7 @@ const (
 	errIOURecurring = "%s cannot be combined with --recurring"
 	errIOUPerson    = "%s requires a person"
 	errIOUAmount    = "amount must be positive with %s"
+	errIOURepeated  = "%s given more than once"
 	shellQuote      = "'"
 	shellQuoteEsc   = `'\''`
 
@@ -162,7 +163,7 @@ func iouForgive(db *sql.DB, args []string) error {
 
 	owed := math.Abs(balance)
 	if hasAmount {
-		if amount <= 0 {
+		if !positiveFinite(amount) {
 			return fmt.Errorf(errIOUAmount, subForgive)
 		}
 		if iou.Round(amount) > iou.Round(owed) {
@@ -177,7 +178,7 @@ func iouForgive(db *sql.DB, args []string) error {
 				return err
 			}
 			if !confirmed {
-				fmt.Println("Aborted")
+				fmt.Println(msgAborted)
 				return nil
 			}
 		}
@@ -238,7 +239,7 @@ func addWithIOU(db *sql.DB, verb, fund, currency string, amount float64, title, 
 	if err := iou.ValidatePerson(person); err != nil {
 		return err
 	}
-	if amount <= 0 {
+	if !positiveFinite(amount) {
 		return fmt.Errorf(errIOUAmount, constants.FlagIOU)
 	}
 	signed := amount
@@ -275,4 +276,8 @@ func splitError(verb, fund, currency string, amount float64, title string, cross
 
 func formatAmount(x float64) string {
 	return strconv.FormatFloat(iou.Round(x), 'f', -1, 64)
+}
+
+func positiveFinite(amount float64) bool {
+	return amount > 0 && !math.IsNaN(amount) && !math.IsInf(amount, 0)
 }

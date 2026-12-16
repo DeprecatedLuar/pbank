@@ -3,7 +3,9 @@ package commands
 import (
 	"bufio"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -22,6 +24,8 @@ const (
 	flagForceYes    = "-fy"
 	flagYesForce    = "-yf"
 	tabWriterPad    = 2
+	answerYes       = "y"
+	answerYesLong   = "yes"
 )
 
 func HandleFund(db *sql.DB, args []string) error {
@@ -80,11 +84,15 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 func confirmErase(label string, txCount int) (bool, error) {
 	fmt.Printf("Erase fund '%s' and its %d transactions, balances and recurring items? [y/N]: ", label, txCount)
 	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("failed to read confirmation: %w", err)
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
 	if err != nil && answer == "" {
 		return false, fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
 	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
+	switch answer {
+	case answerYes, answerYesLong:
 		return true, nil
 	}
 	return false, nil
@@ -129,7 +137,7 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 
 	_, err = db.Exec("DELETE FROM funds WHERE id = ?", fundID)
 	if err != nil {
-		return fmt.Errorf("failed to erase fund: %w", err)
+		return fmt.Errorf("failed to delete fund: %w", err)
 	}
 
 	if force {

@@ -154,7 +154,9 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 		).
 		Text("Link lending and repayment with 'pbank deduct ... --iou <person>' (you lent) and 'pbank add ... --iou <person>' (repayment or borrowing).").
 		Text("Use the fund 'external' with --iou for money that never left or entered your funds.").
-		Text("A balance cannot flip sign in one step; split the write into settling the balance, then the remainder.").
+		Text("--iou needs a positive amount and cannot be combined with --recurring.").
+		Text("A balance cannot flip sign in one step; pbank prints the two commands to run: settle the balance, then the remainder.").
+		Text("-y only matters on forgive when the amount is omitted.").
 		Text("Person names are lowercase letters, digits and '-'.")
 
 	return root, []*gohelp.Page{fund, transactions, balance, edit, networth, recurring, iou}

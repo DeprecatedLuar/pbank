@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"bufio"
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 )
 
@@ -12,7 +14,13 @@ const (
 	minArgsFundAdd  = 2
 	minArgsFundRm   = 2
 	flagForce       = "--force"
+	flagForceShort  = "-f"
+	flagYes         = "--yes"
+	flagYesShort    = "-y"
+	flagForceYes    = "-fy"
+	flagYesForce    = "-yf"
 	tabWriterPad    = 2
+	nullDevicePath  = "/dev/null"
 )
 
 func HandleFund(db *sql.DB, args []string) error {
@@ -29,10 +37,13 @@ func HandleFund(db *sql.DB, args []string) error {
 		return fundAdd(db, args[1])
 	case "rm":
 		if len(args) < minArgsFundRm {
-			return fmt.Errorf("usage: pbank fund rm <label> [%s]", flagForce)
+			return fmt.Errorf("usage: pbank fund rm <label> [%s] [%s]", flagForce, flagYes)
 		}
-		force := len(args) > 2 && args[2] == flagForce
-		return fundRm(db, args[1], force)
+		force, yes, err := parseRmFlags(args[2:])
+		if err != nil {
+			return err
+		}
+		return fundRm(db, args[1], force, yes)
 	case "list", "ls":
 		return fundList(db)
 	default:
@@ -49,7 +60,51 @@ func fundAdd(db *sql.DB, label string) error {
 	return nil
 }
 
-func fundRm(db *sql.DB, label string, force bool) error {
+func parseRmFlags(args []string) (force, yes bool, err error) {
+	for _, arg := range args {
+		switch arg {
+		case flagForce, flagForceShort:
+			force = true
+		case flagYes, flagYesShort:
+			yes = true
+		case flagForceYes, flagYesForce:
+			force, yes = true, true
+		default:
+			return false, false, fmt.Errorf("unknown flag: %s", arg)
+		}
+	}
+	return force, yes, nil
+}
+
+func stdinIsTerminal() (bool, error) {
+	info, err := os.Stdin.Stat()
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect stdin: %w", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false, nil
+	}
+	devNull, err := os.Stat(nullDevicePath)
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect %s: %w", nullDevicePath, err)
+	}
+	return !os.SameFile(info, devNull), nil
+}
+
+func confirmErase(label string, txCount int) (bool, error) {
+	fmt.Printf("Erase fund '%s' and its %d transactions, balances and recurring items? [y/N]: ", label, txCount)
+	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && answer == "" {
+		return false, fmt.Errorf("failed to read confirmation: %w", err)
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return true, nil
+	}
+	return false, nil
+}
+
+func fundRm(db *sql.DB, label string, force, yes bool) error {
 	var fundID int
 	err := db.QueryRow("SELECT id FROM funds WHERE label = ?", label).Scan(&fundID)
 	if err == sql.ErrNoRows {
@@ -58,26 +113,47 @@ func fundRm(db *sql.DB, label string, force bool) error {
 		return err
 	}
 
+	var txCount, recurringCount int
+	err = db.QueryRow("SELECT COUNT(*) FROM transactions WHERE fund_id = ?", fundID).Scan(&txCount)
+	if err != nil {
+		return err
+	}
+	err = db.QueryRow("SELECT COUNT(*) FROM recurring_transactions WHERE fund_id = ?", fundID).Scan(&recurringCount)
+	if err != nil {
+		return err
+	}
+
 	if !force {
-		var count int
-		err = db.QueryRow("SELECT COUNT(*) FROM transactions WHERE fund_id = ?", fundID).Scan(&count)
+		if txCount > 0 || recurringCount > 0 {
+			return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Use 'pbank fund archive %s' to hide it, or %s to erase it", label, txCount, recurringCount, label, flagForce)
+		}
+	} else if !yes {
+		isTerminal, err := stdinIsTerminal()
 		if err != nil {
 			return err
 		}
-		if count > 0 {
-			return fmt.Errorf("fund '%s' has %d transactions. Use --force to delete", label, count)
+		if !isTerminal {
+			return fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
+		}
+		confirmed, err := confirmErase(label, txCount)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Println("Aborted")
+			return nil
 		}
 	}
 
 	_, err = db.Exec("DELETE FROM funds WHERE id = ?", fundID)
 	if err != nil {
-		return fmt.Errorf("failed to delete fund: %w", err)
+		return fmt.Errorf("failed to erase fund: %w", err)
 	}
 
 	if force {
-		fmt.Printf("Fund '%s' deleted (with all balances and transactions)\n", label)
+		fmt.Printf("Fund '%s' erased (with all balances, transactions and recurring items)\n", label)
 	} else {
-		fmt.Printf("Fund '%s' deleted\n", label)
+		fmt.Printf("Fund '%s' erased\n", label)
 	}
 	return nil
 }

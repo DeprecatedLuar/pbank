@@ -12,6 +12,7 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 			gohelp.Item("add", "Add money to a fund", "pbank add wallet USD 100 'Salary' --category income"),
 			gohelp.Item("deduct", "Deduct money from a fund", "pbank deduct wallet USD 25 'Groceries' --category food"),
 			gohelp.Item("recurring", "Manage recurring transactions (bills, subscriptions, income)", "pbank recurring list"),
+			gohelp.Item("iou", "Track money people owe you and you owe them", "pbank iou ls"),
 			gohelp.Item("history", "Show/manage transaction history", "pbank history --fund wallet --since 2026-05-01"),
 			gohelp.Item("edit", "Edit a transaction field", "pbank edit 42 category groceries"),
 			gohelp.Item("balance", "Show current balances for all funds", "pbank balance"),
@@ -48,11 +49,13 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 			gohelp.Item("add ... --category <cat>", "Tag with a category", "pbank add wallet USD 50 'Freelance' --category income"),
 			gohelp.Item("add ... --notes <text>", "Add notes", "pbank add wallet USD 100 'Gift' --notes 'Birthday from mom'"),
 			gohelp.Item("add ... --recurring <day>", "Create transaction today AND add recurring entry", "pbank add wallet USD 3000 'Salary' --recurring 1"),
+			gohelp.Item("add ... --iou <person>", "Link to a person (repayment or borrowing)", "pbank add wallet BRL 80 'Repayment' --iou joao"),
 		).
 		Section("Deducting Money",
 			gohelp.Item("deduct <fund> <curr> <amt> <title>", "Deduct money from a fund", "pbank deduct wallet USD 45 'Dinner'"),
 			gohelp.Item("deduct ... --category <cat>", "Tag with a category", "pbank deduct wallet USD 12 'Coffee' --category food"),
 			gohelp.Item("deduct ... --recurring <day>", "Create transaction today AND add recurring entry", "pbank deduct wallet USD 15 'Netflix' --recurring 10"),
+			gohelp.Item("deduct ... --iou <person>", "Link to a person (you lent money)", "pbank deduct wallet BRL 100 'Lunch loan' --iou joao"),
 		).
 		Section("Transaction History",
 			gohelp.Item("history", "Show latest 15 transactions (newest first)", "pbank history"),
@@ -141,7 +144,20 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 			gohelp.Item("Change billing day", "pbank recurring edit 3 billing_day 5"),
 		)
 
-	return root, []*gohelp.Page{fund, transactions, balance, edit, networth, recurring}
+	iou := gohelp.NewPage("iou", "track money owed between you and other people").
+		Usage("pbank iou <subcommand> [args]").
+		Section("Subcommands",
+			gohelp.Item("ls", "Show open balances by person and currency", "pbank iou ls"),
+			gohelp.Item("get <person>", "Show linked transactions with running balance", "pbank iou get joao"),
+			gohelp.Item("forgive <person> <curr> [amt]", "Forgive part or all of a balance; without amt, forgives it all", "pbank iou forgive joao BRL 20"),
+			gohelp.Item("forgive <person> <curr> -y", "Forgive the full balance without asking", "pbank iou forgive joao BRL -y"),
+		).
+		Text("Link lending and repayment with 'pbank deduct ... --iou <person>' (you lent) and 'pbank add ... --iou <person>' (repayment or borrowing).").
+		Text("Use the fund 'external' with --iou for money that never left or entered your funds.").
+		Text("A balance cannot flip sign in one step; split the write into settling the balance, then the remainder.").
+		Text("Person names are lowercase letters, digits and '-'.")
+
+	return root, []*gohelp.Page{fund, transactions, balance, edit, networth, recurring, iou}
 }
 
 func HandleHelp(args []string) error {

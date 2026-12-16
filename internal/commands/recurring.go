@@ -206,12 +206,12 @@ func recurringList(db *sql.DB, args []string) error {
 	for rows.Next() {
 		hasRows = true
 		var (
-			id                       int
-			fund, currency, name     string
-			amount                   float64
-			billingDay               int
-			lastCharged              sql.NullString
-			nextBilling, status      string
+			id                   int
+			fund, currency, name string
+			amount               float64
+			billingDay           int
+			lastCharged          sql.NullString
+			nextBilling, status  string
 		)
 
 		if err := rows.Scan(&id, &fund, &currency, &name, &amount, &billingDay,

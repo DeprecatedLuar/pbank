@@ -1,18 +1,14 @@
 package commands
 
 import (
-	"bufio"
 	"database/sql"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
-	"golang.org/x/term"
 )
 
 // Fund command constants
@@ -23,13 +19,9 @@ const (
 	zeroBalanceRound   = 8
 	flagForce          = "--force"
 	flagForceShort     = "-f"
-	flagYes            = "--yes"
-	flagYesShort       = "-y"
 	flagForceYes       = "-fy"
 	flagYesForce       = "-yf"
 	tabWriterPad       = 2
-	answerYes          = "y"
-	answerYesLong      = "yes"
 )
 
 func rejectReserved(label string) error {
@@ -53,7 +45,7 @@ func HandleFund(db *sql.DB, args []string) error {
 		return fundAdd(db, args[1])
 	case "rm":
 		if len(args) < minArgsFundRm {
-			return fmt.Errorf("usage: pbank fund rm <label> [%s] [%s]", flagForce, flagYes)
+			return fmt.Errorf("usage: pbank fund rm <label> [%s] [%s]", flagForce, constants.FlagYes)
 		}
 		force, yes, err := parseRmFlags(args[2:])
 		if err != nil {
@@ -103,7 +95,7 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 		switch arg {
 		case flagForce, flagForceShort:
 			force = true
-		case flagYes, flagYesShort:
+		case constants.FlagYes, constants.FlagYesShort:
 			yes = true
 		case flagForceYes, flagYesForce:
 			force, yes = true, true
@@ -112,23 +104,6 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 		}
 	}
 	return force, yes, nil
-}
-
-func confirmErase(label string, txCount, recurringCount int) (bool, error) {
-	fmt.Printf("Erase fund '%s' and its %d transactions, %d recurring items and balances? [y/N]: ", label, txCount, recurringCount)
-	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, fmt.Errorf("failed to read confirmation: %w", err)
-	}
-	answer = strings.ToLower(strings.TrimSpace(answer))
-	if err != nil && answer == "" {
-		return false, fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
-	}
-	switch answer {
-	case answerYes, answerYesLong:
-		return true, nil
-	}
-	return false, nil
 }
 
 func rejectIOULinked(db *sql.DB, label string, fundID int) error {
@@ -202,10 +177,9 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 			}
 		}
 	} else if !yes {
-		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
-		}
-		confirmed, err := confirmErase(label, txCount, recurringCount)
+		prompt := fmt.Sprintf("Erase fund '%s' and its %d transactions, %d recurring items and balances?", label, txCount, recurringCount)
+		refusal := fmt.Sprintf("refusing to erase fund '%s' without confirmation: add %s", label, constants.FlagYes)
+		confirmed, err := confirm(prompt, refusal)
 		if err != nil {
 			return err
 		}

@@ -33,6 +33,7 @@ const (
 	cmdBalance   = "balance"
 	cmdNetworth  = "networth"
 	cmdRecurring = "recurring"
+	cmdIOU       = "iou"
 )
 
 // Help flags
@@ -93,6 +94,14 @@ func Run(args []string) int {
 			return showUsage([]string{cmdHelp, cmdFund})
 		}
 		if err := commands.HandleFund(database, args[argsOffset:]); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			return exitError
+		}
+	case cmdIOU:
+		if len(args) < minArgs+1 {
+			return showUsage([]string{cmdHelp, cmdIOU})
+		}
+		if err := commands.HandleIOU(database, args[argsOffset:]); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			return exitError
 		}

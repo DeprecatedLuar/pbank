@@ -11,4 +11,6 @@ const (
 	FlagAll      = "--all"
 	FlagArchived = "--archived"
 	FlagIOU      = "--iou"
+	FlagYes      = "--yes"
+	FlagYesShort = "-y"
 )

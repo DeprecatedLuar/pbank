@@ -15,6 +15,19 @@ const (
 	warningThreshold = 12 // Warn if processing > 12 cycles
 )
 
+// dueRecurring is a recurring transaction row read before any writes begin.
+type dueRecurring struct {
+	id          int
+	fundID      int
+	currency    string
+	name        string
+	amount      float64
+	billingDay  int
+	nextBilling string
+	category    sql.NullString
+	notes       sql.NullString
+}
+
 // ProcessDueTransactions finds and processes all recurring transactions
 // where next_billing <= today.
 func ProcessDueTransactions(db *sql.DB) error {
@@ -24,7 +37,7 @@ func ProcessDueTransactions(db *sql.DB) error {
 	// Query active recurring transactions due for processing
 	query := `
 		SELECT id, fund_id, currency, name, amount, billing_day,
-		       last_charged, next_billing, category, notes
+		       next_billing, category, notes
 		FROM recurring_transactions
 		WHERE status = ? AND next_billing <= ?
 		  AND (last_charged IS NULL OR last_charged != ?)
@@ -34,53 +47,55 @@ func ProcessDueTransactions(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("query recurring transactions: %w", err)
 	}
-	defer rows.Close()
 
 	// Track if any errors occurred (non-fatal)
 	var processingErrors []error
 
+	// Read every due row before writing, so the read cursor does not hold a
+	// connection while transactions are inserted.
+	var due []dueRecurring
 	for rows.Next() {
-		var (
-			id                         int
-			fundID                     int
-			currency, name             string
-			amount                     float64
-			billingDay                 int
-			lastCharged, nextBilling   string
-			category, notes            sql.NullString
-		)
-
-		if err := rows.Scan(&id, &fundID, &currency, &name, &amount, &billingDay,
-			&lastCharged, &nextBilling, &category, &notes); err != nil {
+		var d dueRecurring
+		if err := rows.Scan(&d.id, &d.fundID, &d.currency, &d.name, &d.amount, &d.billingDay,
+			&d.nextBilling, &d.category, &d.notes); err != nil {
 			processingErrors = append(processingErrors,
-				fmt.Errorf("scan recurring transaction %d: %w", id, err))
+				fmt.Errorf("scan recurring transaction %d: %w", d.id, err))
 			continue
 		}
+		due = append(due, d)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read recurring transactions: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close recurring transactions: %w", err)
+	}
 
+	for _, d := range due {
 		// Get fund label for transaction creation
 		var fundLabel string
-		if err := db.QueryRow("SELECT label FROM funds WHERE id = ?", fundID).Scan(&fundLabel); err != nil {
+		if err := db.QueryRow("SELECT label FROM funds WHERE id = ?", d.fundID).Scan(&fundLabel); err != nil {
 			processingErrors = append(processingErrors,
-				fmt.Errorf("recurring transaction %d: fund not found: %w", id, err))
+				fmt.Errorf("recurring transaction %d: fund not found: %w", d.id, err))
 			continue
 		}
 
 		// Parse next_billing date
-		currentBilling, err := time.Parse(dateFormat, nextBilling)
+		currentBilling, err := time.Parse(dateFormat, d.nextBilling)
 		if err != nil {
 			processingErrors = append(processingErrors,
-				fmt.Errorf("recurring transaction %d: invalid next_billing: %w", id, err))
+				fmt.Errorf("recurring transaction %d: invalid next_billing: %w", d.id, err))
 			continue
 		}
 
 		// Calculate total cycles first (for warning detection)
-		totalCycles := countCycles(currentBilling, today, billingDay)
+		totalCycles := countCycles(currentBilling, today, d.billingDay)
 
 		// Prepare warning suffix if needed
 		warningSuffix := ""
 		if totalCycles > warningThreshold {
 			warningSuffix = fmt.Sprintf(" [Caught up %d missed cycles on %s]", totalCycles, todayStr)
-			fmt.Fprintf(os.Stderr, "Warning: Processing %d missed cycles for '%s'\n", totalCycles, name)
+			fmt.Fprintf(os.Stderr, "Warning: Processing %d missed cycles for '%s'\n", totalCycles, d.name)
 		}
 
 		// Process all missed cycles
@@ -89,8 +104,8 @@ func ProcessDueTransactions(db *sql.DB) error {
 
 		for currentBilling.Compare(today) <= 0 {
 			// Create transaction dated on billing date (not today!)
-			title := recurringPrefix + name
-			txNotes := notes.String
+			title := recurringPrefix + d.name
+			txNotes := d.notes.String
 
 			// Append warning to first transaction's notes if needed
 			if processedCount == 0 && warningSuffix != "" {
@@ -105,16 +120,16 @@ func ProcessDueTransactions(db *sql.DB) error {
 			if err := transactions.AddMoney(
 				db,
 				fundLabel,
-				currency,
-				amount,
+				d.currency,
+				d.amount,
 				title,
-				category.String,
+				d.category.String,
 				txNotes,
 				currentBilling.Format(dateFormat), // Use billing date, not today!
 			); err != nil {
 				processingErrors = append(processingErrors,
 					fmt.Errorf("recurring transaction %d (%s): create transaction failed: %w",
-						id, name, err))
+						d.id, d.name, err))
 				break // Stop processing this recurring item
 			}
 
@@ -122,7 +137,7 @@ func ProcessDueTransactions(db *sql.DB) error {
 			processedCount++
 
 			// Move to next billing cycle
-			currentBilling, _ = time.Parse(dateFormat, CalculateNextBilling(currentBilling, billingDay))
+			currentBilling, _ = time.Parse(dateFormat, CalculateNextBilling(currentBilling, d.billingDay))
 		}
 
 		if processedCount == 0 {
@@ -134,11 +149,11 @@ func ProcessDueTransactions(db *sql.DB) error {
 			UPDATE recurring_transactions
 			SET last_charged = ?, next_billing = ?
 			WHERE id = ?
-		`, lastProcessedDate.Format(dateFormat), currentBilling.Format(dateFormat), id)
+		`, lastProcessedDate.Format(dateFormat), currentBilling.Format(dateFormat), d.id)
 
 		if err != nil {
 			processingErrors = append(processingErrors,
-				fmt.Errorf("recurring transaction %d: update metadata failed: %w", id, err))
+				fmt.Errorf("recurring transaction %d: update metadata failed: %w", d.id, err))
 		}
 	}
 

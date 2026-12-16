@@ -55,7 +55,7 @@ func Crosses(before, after float64) bool {
 	return (b > 0 && a < 0) || (b < 0 && a > 0)
 }
 
-func Link(tx *sql.Tx, person string, txID int64) error {
+func Link(tx *sql.Tx, person string, txID int) error {
 	if _, err := tx.Exec("INSERT INTO ious (person, transaction_id) VALUES (?, ?)", person, txID); err != nil {
 		return fmt.Errorf("failed to link transaction to %s: %w", person, err)
 	}

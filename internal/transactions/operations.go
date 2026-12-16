@@ -118,7 +118,7 @@ func lookupFund(db *sql.DB, label string) (int, error) {
 }
 
 // insert records a transaction and applies it to the fund balance.
-func insert(tx *sql.Tx, fundID int, currency string, amount float64, title, category, notes, date string) (int64, error) {
+func insert(tx *sql.Tx, fundID int, currency string, amount float64, title, category, notes, date string) (int, error) {
 	_, err := tx.Exec(`
 		INSERT INTO fund_balances (fund_id, currency, amount)
 		VALUES (?, ?, ?)
@@ -135,7 +135,7 @@ func insert(tx *sql.Tx, fundID int, currency string, amount float64, title, cate
 	if err != nil {
 		return 0, fmt.Errorf("failed to create transaction: %w", err)
 	}
-	txID, err := res.LastInsertId()
+	id, err := res.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("failed to read transaction id: %w", err)
 	}
@@ -148,7 +148,7 @@ func insert(tx *sql.Tx, fundID int, currency string, amount float64, title, cate
 	if err != nil {
 		return 0, fmt.Errorf("failed to update balance: %w", err)
 	}
-	return txID, nil
+	return int(id), nil
 }
 
 func readBalance(tx *sql.Tx, fundID int, currency string) (float64, error) {

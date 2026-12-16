@@ -53,7 +53,7 @@ func showHelp(args []string) int {
 
 // showUsage prints a help page for a failed invocation and always returns exitError.
 func showUsage(args []string) int {
-	showHelp(args)
+	_ = showHelp(args) // exit code is always exitError for a failed invocation
 	return exitError
 }
 

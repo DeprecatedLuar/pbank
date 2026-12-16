@@ -25,16 +25,9 @@ func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, cat
 	if fundLabel == constants.ExternalFund {
 		return fmt.Errorf("fund '%s' is reserved", fundLabel)
 	}
-	var fundID int
-	var archived bool
-	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", fundLabel).Scan(&fundID, &archived)
-	if err == sql.ErrNoRows {
-		return fmt.Errorf("fund '%s' not found", fundLabel)
-	} else if err != nil {
+	fundID, err := lookupFund(db, fundLabel)
+	if err != nil {
 		return err
-	}
-	if archived {
-		return fmt.Errorf("fund '%s' is archived", fundLabel)
 	}
 
 	tx, err := db.Begin()
@@ -43,21 +36,65 @@ func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, cat
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(`
+	if _, err := insert(tx, fundID, currency, amount, title, category, notes, date); err != nil {
+		return err
+	}
+	newBalance, err := readBalance(tx, fundID, currency)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	fmt.Println(FundLine(amount, currency, fundLabel, newBalance))
+	return nil
+}
+
+// FundLine describes a money movement on a fund and its resulting balance.
+func FundLine(amount float64, currency, fund string, balance float64) string {
+	if amount > 0 {
+		return fmt.Sprintf("Added %.2f %s to %s (balance: %.2f %s)", amount, currency, fund, balance, currency)
+	}
+	return fmt.Sprintf("Deducted %.2f %s from %s (balance: %.2f %s)", -amount, currency, fund, balance, currency)
+}
+
+func lookupFund(db *sql.DB, label string) (int, error) {
+	var fundID int
+	var archived bool
+	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
+	if err == sql.ErrNoRows {
+		return 0, fmt.Errorf("fund '%s' not found", label)
+	} else if err != nil {
+		return 0, err
+	}
+	if archived {
+		return 0, fmt.Errorf("fund '%s' is archived", label)
+	}
+	return fundID, nil
+}
+
+// insert records a transaction and applies it to the fund balance.
+func insert(tx *sql.Tx, fundID int, currency string, amount float64, title, category, notes, date string) (int64, error) {
+	_, err := tx.Exec(`
 		INSERT INTO fund_balances (fund_id, currency, amount)
 		VALUES (?, ?, ?)
 		ON CONFLICT(fund_id, currency) DO NOTHING
 	`, fundID, currency, initialBalance)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	_, err = tx.Exec(`
+	res, err := tx.Exec(`
 		INSERT INTO transactions (fund_id, currency, date, title, amount, category, notes)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, fundID, currency, date, title, amount, category, notes)
 	if err != nil {
-		return fmt.Errorf("failed to create transaction: %w", err)
+		return 0, fmt.Errorf("failed to create transaction: %w", err)
+	}
+	txID, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("failed to read transaction id: %w", err)
 	}
 
 	_, err = tx.Exec(`
@@ -66,22 +103,18 @@ func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, cat
 		WHERE fund_id = ? AND currency = ?
 	`, amount, fundID, currency)
 	if err != nil {
-		return fmt.Errorf("failed to update balance: %w", err)
+		return 0, fmt.Errorf("failed to update balance: %w", err)
 	}
+	return txID, nil
+}
 
-	if err := tx.Commit(); err != nil {
-		return err
+func readBalance(tx *sql.Tx, fundID int, currency string) (float64, error) {
+	var balance float64
+	err := tx.QueryRow("SELECT amount FROM fund_balances WHERE fund_id = ? AND currency = ?", fundID, currency).Scan(&balance)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read balance: %w", err)
 	}
-
-	var newBalance float64
-	db.QueryRow("SELECT amount FROM fund_balances WHERE fund_id = ? AND currency = ?", fundID, currency).Scan(&newBalance)
-
-	if amount > 0 {
-		fmt.Printf("Added %.2f %s to %s (balance: %.2f %s)\n", amount, currency, fundLabel, newBalance, currency)
-	} else {
-		fmt.Printf("Deducted %.2f %s from %s (balance: %.2f %s)\n", -amount, currency, fundLabel, newBalance, currency)
-	}
-	return nil
+	return balance, nil
 }
 
 func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {

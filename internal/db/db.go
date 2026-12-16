@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,8 @@ const (
 	defaultDataSubdir = ".local/share"
 	dataDirPerm       = 0755
 	dsnPragmas        = "?_pragma=foreign_keys(1)"
+	reservedNotice    = "notice: fund '%s' is now reserved; renamed your fund to '%s'\n"
+	renamedLabelFmt   = "%s-%d"
 )
 
 // Environment variables
@@ -76,6 +79,16 @@ func EnsureTables(db *sql.DB) error {
 		db.Exec(`ALTER TABLE recurring_transactions ADD COLUMN notes TEXT`)
 	}
 
+	hasIOUs, err := tableExists(db, "ious")
+	if err != nil {
+		return err
+	}
+	hasFunds, err := tableExists(db, "funds")
+	if err != nil {
+		return err
+	}
+	migrateReserved := hasFunds && !hasIOUs
+
 	// Create tables (with CREATE TABLE IF NOT EXISTS)
 	schema := `
 	CREATE TABLE IF NOT EXISTS funds (
@@ -128,9 +141,26 @@ func EnsureTables(db *sql.DB) error {
 	);
 	`
 
-	_, err = db.Exec(schema)
+	tx, err := db.Begin()
 	if err != nil {
+		return fmt.Errorf("failed to begin schema transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	renamedTo := ""
+	if migrateReserved {
+		if renamedTo, err = renameReservedFund(tx); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(schema); err != nil {
 		return fmt.Errorf("failed to create tables: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit schema: %w", err)
+	}
+	if renamedTo != "" {
+		fmt.Fprintf(os.Stderr, reservedNotice, constants.ExternalFund, renamedTo)
 	}
 
 	var archivedCols int
@@ -149,4 +179,39 @@ func EnsureTables(db *sql.DB) error {
 		return fmt.Errorf("failed to ensure %s fund: %w", constants.ExternalFund, err)
 	}
 	return nil
+}
+
+func tableExists(db *sql.DB, name string) (bool, error) {
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?`, name).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect %s table: %w", name, err)
+	}
+	return count > 0, nil
+}
+
+// renameReservedFund renames a user fund holding the reserved label to the first free numbered label.
+func renameReservedFund(tx *sql.Tx) (string, error) {
+	var id int
+	err := tx.QueryRow(`SELECT id FROM funds WHERE label = ?`, constants.ExternalFund).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to look up %s fund: %w", constants.ExternalFund, err)
+	}
+	for n := 1; ; n++ {
+		label := fmt.Sprintf(renamedLabelFmt, constants.ExternalFund, n)
+		var taken int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM funds WHERE label = ?`, label).Scan(&taken); err != nil {
+			return "", fmt.Errorf("failed to check fund label %s: %w", label, err)
+		}
+		if taken > 0 {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE funds SET label = ? WHERE id = ?`, label, id); err != nil {
+			return "", fmt.Errorf("failed to rename %s fund: %w", constants.ExternalFund, err)
+		}
+		return label, nil
+	}
 }

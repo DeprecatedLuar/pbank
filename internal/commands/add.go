@@ -22,9 +22,9 @@ func HandleAdd(db *sql.DB, args []string) error {
 
 	fund := args[0]
 	currency := strings.ToUpper(args[1])
-	amount, err := strconv.ParseFloat(args[2], 64)
+	amount, err := parseAmount(args[2])
 	if err != nil {
-		return fmt.Errorf("invalid amount: %w", err)
+		return err
 	}
 	title := args[3]
 
@@ -42,13 +42,10 @@ func HandleAdd(db *sql.DB, args []string) error {
 			notes = args[i+1]
 			i++
 		} else if args[i] == constants.FlagIOU {
-			if hasIOU {
-				return fmt.Errorf(errIOURepeated, constants.FlagIOU)
+			person, err = parseIOUFlag(args, i, hasIOU)
+			if err != nil {
+				return err
 			}
-			if i+1 >= len(args) {
-				return fmt.Errorf(errIOUPerson, constants.FlagIOU)
-			}
-			person = args[i+1]
 			hasIOU = true
 			i++
 		} else if args[i] == "--recurring" && i+1 < len(args) {
@@ -62,8 +59,8 @@ func HandleAdd(db *sql.DB, args []string) error {
 		}
 	}
 
-	if hasIOU && hasRecurring {
-		return fmt.Errorf(errIOURecurring, constants.FlagIOU)
+	if err := rejectIOURecurring(hasIOU, hasRecurring); err != nil {
+		return err
 	}
 	if hasIOU {
 		return addWithIOU(db, verbAdd, fund, currency, amount, title, category, notes, person)

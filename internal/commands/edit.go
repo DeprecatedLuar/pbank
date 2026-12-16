@@ -46,9 +46,9 @@ func HandleEdit(db *sql.DB, args []string) error {
 	}
 
 	if field == fieldAmount {
-		amount, err := strconv.ParseFloat(value, 64)
+		amount, err := parseAmount(value)
 		if err != nil {
-			return fmt.Errorf("invalid amount: %w", err)
+			return err
 		}
 		return transactions.UpdateAmount(db, txID, amount)
 	}

@@ -81,9 +81,9 @@ func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 		return err
 	}
 	currency := strings.ToUpper(args[1])
-	amount, err := strconv.ParseFloat(args[2], 64)
+	amount, err := parseAmount(args[2])
 	if err != nil {
-		return fmt.Errorf("invalid amount: %w", err)
+		return err
 	}
 	name := args[3]
 	billingDay, err := strconv.Atoi(args[4])
@@ -145,9 +145,9 @@ func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 
 func recurringDeduct(db *sql.DB, args []string, chargeToday bool) error {
 	// Parse amount and negate it
-	amount, err := strconv.ParseFloat(args[2], 64)
+	amount, err := parseAmount(args[2])
 	if err != nil {
-		return fmt.Errorf("invalid amount: %w", err)
+		return err
 	}
 	args[2] = strconv.FormatFloat(-amount, 'f', -1, 64) // Negate for deduct
 

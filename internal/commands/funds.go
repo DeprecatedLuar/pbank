@@ -106,14 +106,24 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 	return force, yes, nil
 }
 
-func rejectIOULinked(db *sql.DB, label string, fundID int) error {
-	rows, err := db.Query(`
-		SELECT DISTINCT i.person
-		FROM ious i
-		JOIN transactions t ON t.id = i.transaction_id
-		WHERE t.fund_id = ?
-		ORDER BY i.person
-	`, fundID)
+// rowsQuerier is satisfied by *sql.DB and *sql.Tx.
+type rowsQuerier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+// rejectIOULinked refuses when erasing the fund would change a person's IOU balance.
+func rejectIOULinked(q rowsQuerier, label string, fundID int) error {
+	rows, err := q.Query(`
+		SELECT DISTINCT person FROM (
+			SELECT i.person AS person, SUM(t.amount) AS net
+			FROM ious i
+			JOIN transactions t ON t.id = i.transaction_id
+			WHERE t.fund_id = ?
+			GROUP BY i.person, t.currency
+			HAVING ROUND(net, ?) != 0
+		)
+		ORDER BY person
+	`, fundID, zeroBalanceRound)
 	if err != nil {
 		return err
 	}
@@ -159,12 +169,6 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 		return err
 	}
 
-	if force {
-		if err := rejectIOULinked(db, label, fundID); err != nil {
-			return err
-		}
-	}
-
 	if !force {
 		if txCount > 0 || recurringCount > 0 {
 			switch {
@@ -176,28 +180,54 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 				return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Use 'pbank fund archive %s' to hide it, or %s to erase it", label, txCount, recurringCount, label, flagForce)
 			}
 		}
-	} else if !yes {
-		prompt := fmt.Sprintf("Erase fund '%s' and its %d transactions, %d recurring items and balances?", label, txCount, recurringCount)
-		refusal := fmt.Sprintf("refusing to erase fund '%s' without confirmation: add %s", label, constants.FlagYes)
-		confirmed, err := confirm(prompt, refusal)
-		if err != nil {
+	} else {
+		if err := rejectIOULinked(db, label, fundID); err != nil {
 			return err
 		}
-		if !confirmed {
-			fmt.Println(msgAborted)
-			return nil
+		if !yes {
+			prompt := fmt.Sprintf("Erase fund '%s' and its %d transactions, %d recurring items and balances?", label, txCount, recurringCount)
+			refusal := fmt.Sprintf("refusing to erase fund '%s' without confirmation: add %s", label, constants.FlagYes)
+			confirmed, err := confirm(prompt, refusal)
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				fmt.Println(msgAborted)
+				return nil
+			}
 		}
 	}
 
-	_, err = db.Exec("DELETE FROM funds WHERE id = ?", fundID)
-	if err != nil {
-		return fmt.Errorf("failed to delete fund: %w", err)
+	if err := deleteFund(db, label, fundID, force); err != nil {
+		return err
 	}
 
 	if force {
 		fmt.Printf("Fund '%s' erased (with all balances, transactions and recurring items)\n", label)
 	} else {
 		fmt.Printf("Fund '%s' deleted\n", label)
+	}
+	return nil
+}
+
+// deleteFund removes the fund; when force is set the IOU guard is re-checked in the same transaction.
+func deleteFund(db *sql.DB, label string, fundID int, force bool) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to delete fund: %w", err)
+	}
+	defer tx.Rollback()
+
+	if force {
+		if err := rejectIOULinked(tx, label, fundID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM funds WHERE id = ?", fundID); err != nil {
+		return fmt.Errorf("failed to delete fund: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to delete fund: %w", err)
 	}
 	return nil
 }

@@ -38,6 +38,30 @@ const (
 	usageIOU          = "usage: pbank iou <ls|get|forgive>"
 	usageIOUGet       = "usage: pbank iou get <person>"
 	usageIOUForgive   = "usage: pbank iou forgive <person> <currency> [amount] [" + constants.FlagYes + "]"
+
+	errIOUUnknownSub   = "unknown iou subcommand: %s"
+	errIOUNothing      = "nothing to forgive: %s"
+	errIOUNoHistory    = "no IOU history with '%s'"
+	errAmountInvalid   = "invalid amount: %w"
+	errAmountNotFinite = "invalid amount: must be finite"
+
+	msgNoOpenIOUs     = "No open IOUs"
+	promptForgiveAll  = "Forgive all: %s?"
+	fmtPersonHeader   = "%s:\n"
+	fmtBalanceLine    = "  %s: %.2f\n"
+	headerIOUGet      = "ID\tDate\tFund\tCurrency\tAmount\tBalance\tTitle"
+	fmtIOUGetRow      = "%d\t%s\t%s\t%s\t%.2f\t%.2f\t%s\n"
+	fmtOwesYou        = "%s owes you %.2f %s"
+	fmtYouOwe         = "you owe %s %.2f %s"
+	fmtSettled        = "%s is settled in %s"
+	fmtOwesYouOnly    = "%s owes you only %.2f %s"
+	fmtYouOweOnly     = "you owe %s only %.2f %s"
+	fmtSplitError     = "%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed"
+	fmtSplitLine      = "  pbank %s %s %s %s '%s' %s %s"
+	centsScale        = 100
+	floatBits         = 64
+	formatFloatNoExpo = 'f'
+	formatFloatMinPrc = -1
 )
 
 // HandleIOU dispatches the iou subcommands.
@@ -59,7 +83,7 @@ func HandleIOU(db *sql.DB, args []string) error {
 		}
 		return iouForgive(db, args[1:])
 	default:
-		return fmt.Errorf("unknown iou subcommand: %s", args[0])
+		return fmt.Errorf(errIOUUnknownSub, args[0])
 	}
 }
 
@@ -84,21 +108,24 @@ func iouLs(db *sql.DB) error {
 		if err := rows.Scan(&person, &currency, &balance); err != nil {
 			return err
 		}
+		if roundCents(balance) == 0 {
+			continue
+		}
 		found = true
 		if person != current {
 			if current != "" {
 				fmt.Println()
 			}
-			fmt.Printf("%s:\n", person)
+			fmt.Printf(fmtPersonHeader, person)
 			current = person
 		}
-		fmt.Printf("  %s: %.2f\n", currency, balance)
+		fmt.Printf(fmtBalanceLine, currency, balance)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	if !found {
-		fmt.Println("No open IOUs")
+		fmt.Println(msgNoOpenIOUs)
 	}
 	return nil
 }
@@ -120,7 +147,7 @@ func iouGet(db *sql.DB, person string) error {
 	defer rows.Close()
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, tabWriterPad, ' ', 0)
-	fmt.Fprintln(w, "ID\tDate\tFund\tCurrency\tAmount\tBalance\tTitle")
+	fmt.Fprintln(w, headerIOUGet)
 	running := map[string]float64{}
 	found := false
 	for rows.Next() {
@@ -132,13 +159,13 @@ func iouGet(db *sql.DB, person string) error {
 		}
 		found = true
 		running[currency] += amount
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%.2f\t%.2f\t%s\n", id, date, fund, currency, amount, running[currency], title)
+		fmt.Fprintf(w, fmtIOUGetRow, id, date, fund, currency, amount, running[currency], title)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	if !found {
-		return fmt.Errorf("no IOU history with '%s'", person)
+		return fmt.Errorf(errIOUNoHistory, person)
 	}
 	return w.Flush()
 }
@@ -158,7 +185,7 @@ func iouForgive(db *sql.DB, args []string) error {
 		return err
 	}
 	if iou.Round(balance) == 0 {
-		return fmt.Errorf("nothing to forgive: %s", describeIOU(person, currency, balance))
+		return fmt.Errorf(errIOUNothing, describeIOU(person, currency, balance))
 	}
 
 	owed := math.Abs(balance)
@@ -172,7 +199,7 @@ func iouForgive(db *sql.DB, args []string) error {
 	} else {
 		amount = owed
 		if !yes {
-			prompt := "Forgive all: " + describeIOU(person, currency, balance) + "?"
+			prompt := fmt.Sprintf(promptForgiveAll, describeIOU(person, currency, balance))
 			confirmed, err := confirm(prompt, forgiveRefusal)
 			if err != nil {
 				return err
@@ -199,9 +226,9 @@ func iouForgive(db *sql.DB, args []string) error {
 
 func describeOnly(person, currency string, balance float64) string {
 	if balance > 0 {
-		return fmt.Sprintf("%s owes you only %.2f %s", person, balance, currency)
+		return fmt.Sprintf(fmtOwesYouOnly, person, balance, currency)
 	}
-	return fmt.Sprintf("you owe %s only %.2f %s", person, -balance, currency)
+	return fmt.Sprintf(fmtYouOweOnly, person, -balance, currency)
 }
 
 func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err error) {
@@ -213,9 +240,9 @@ func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err e
 		if hasAmount {
 			return 0, false, false, errors.New(usageIOUForgive)
 		}
-		amount, err = strconv.ParseFloat(arg, 64)
+		amount, err = parseAmount(arg)
 		if err != nil {
-			return 0, false, false, fmt.Errorf("invalid amount: %w", err)
+			return 0, false, false, err
 		}
 		hasAmount = true
 	}
@@ -223,14 +250,13 @@ func parseForgiveArgs(args []string) (amount float64, hasAmount, yes bool, err e
 }
 
 func describeIOU(person, currency string, balance float64) string {
-	rounded := iou.Round(balance)
-	switch {
+	switch rounded := roundCents(balance); {
 	case rounded > 0:
-		return fmt.Sprintf("%s owes you %.2f %s", person, balance, currency)
+		return fmt.Sprintf(fmtOwesYou, person, balance, currency)
 	case rounded < 0:
-		return fmt.Sprintf("you owe %s %.2f %s", person, -balance, currency)
+		return fmt.Sprintf(fmtYouOwe, person, -balance, currency)
 	default:
-		return fmt.Sprintf("%s is settled in %s", person, currency)
+		return fmt.Sprintf(fmtSettled, person, currency)
 	}
 }
 
@@ -268,16 +294,52 @@ func splitError(verb, fund, currency string, amount float64, title string, cross
 	rest := amount - settle
 	quoted := strings.ReplaceAll(title, shellQuote, shellQuoteEsc)
 	line := func(x float64) string {
-		return fmt.Sprintf("  pbank %s %s %s %s '%s' %s %s", verb, fund, currency, formatAmount(x), quoted, constants.FlagIOU, cross.Person)
+		return fmt.Sprintf(fmtSplitLine, verb, fund, currency, formatAmount(x), quoted, constants.FlagIOU, cross.Person)
 	}
-	return fmt.Errorf("%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed",
+	return fmt.Errorf(fmtSplitError,
 		describeIOU(cross.Person, cross.Currency, cross.Balance), line(settle), line(rest), constants.FlagIOU)
 }
 
 func formatAmount(x float64) string {
-	return strconv.FormatFloat(iou.Round(x), 'f', -1, 64)
+	return strconv.FormatFloat(iou.Round(x), formatFloatNoExpo, formatFloatMinPrc, floatBits)
 }
 
 func positiveFinite(amount float64) bool {
 	return amount > 0 && !math.IsNaN(amount) && !math.IsInf(amount, 0)
+}
+
+// roundCents rounds x to the precision shown to the user.
+func roundCents(x float64) float64 {
+	return math.Round(x*centsScale) / centsScale
+}
+
+// parseAmount parses a finite amount.
+func parseAmount(s string) (float64, error) {
+	amount, err := strconv.ParseFloat(s, floatBits)
+	if err != nil {
+		return 0, fmt.Errorf(errAmountInvalid, err)
+	}
+	if math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return 0, errors.New(errAmountNotFinite)
+	}
+	return amount, nil
+}
+
+// parseIOUFlag reads the person following --iou at args[i]; seen is true when --iou already appeared.
+func parseIOUFlag(args []string, i int, seen bool) (string, error) {
+	if seen {
+		return "", fmt.Errorf(errIOURepeated, constants.FlagIOU)
+	}
+	if i+1 >= len(args) {
+		return "", fmt.Errorf(errIOUPerson, constants.FlagIOU)
+	}
+	return args[i+1], nil
+}
+
+// rejectIOURecurring refuses --iou combined with --recurring.
+func rejectIOURecurring(hasIOU, hasRecurring bool) error {
+	if hasIOU && hasRecurring {
+		return fmt.Errorf(errIOURecurring, constants.FlagIOU)
+	}
+	return nil
 }

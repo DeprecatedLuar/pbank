@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/iou"
 )
 
 const (
@@ -49,6 +50,45 @@ func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, cat
 
 	fmt.Println(FundLine(amount, currency, fundLabel, newBalance))
 	return nil
+}
+
+// AddIOU records a transaction linked to person, refusing writes that flip the IOU balance.
+func AddIOU(db *sql.DB, fundLabel, currency string, amount float64, title, category, notes, date, person string) (fundBalance, iouBalance float64, err error) {
+	fundID, err := lookupFund(db, fundLabel)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	before, err := iou.Balance(tx, person, currency)
+	if err != nil {
+		return 0, 0, err
+	}
+	after := before - amount
+	if iou.Crosses(before, after) {
+		return 0, 0, &iou.CrossError{Person: person, Currency: currency, Balance: before}
+	}
+
+	txID, err := insert(tx, fundID, currency, amount, title, category, notes, date)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := iou.Link(tx, person, txID); err != nil {
+		return 0, 0, err
+	}
+	fundBalance, err = readBalance(tx, fundID, currency)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return fundBalance, after, nil
 }
 
 // FundLine describes a money movement on a fund and its resulting balance.

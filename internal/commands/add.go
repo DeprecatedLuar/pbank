@@ -17,7 +17,7 @@ const (
 
 func HandleAdd(db *sql.DB, args []string) error {
 	if len(args) < minArgsAdd {
-		return fmt.Errorf("usage: pbank add <fund> <currency> <amount> <title> [%s X] [%s \"...\"] [--recurring <day>]", constants.FlagCategory, constants.FlagNotes)
+		return fmt.Errorf("usage: pbank add <fund> <currency> <amount> <title> [%s X] [%s \"...\"] [--recurring <day>] [%s <person>]", constants.FlagCategory, constants.FlagNotes, constants.FlagIOU)
 	}
 
 	fund := args[0]
@@ -31,6 +31,8 @@ func HandleAdd(db *sql.DB, args []string) error {
 	var category, notes string
 	var recurringDay int
 	hasRecurring := false
+	var person string
+	hasIOU := false
 
 	for i := 4; i < len(args); i++ {
 		if args[i] == constants.FlagCategory && i+1 < len(args) {
@@ -38,6 +40,10 @@ func HandleAdd(db *sql.DB, args []string) error {
 			i++
 		} else if args[i] == constants.FlagNotes && i+1 < len(args) {
 			notes = args[i+1]
+			i++
+		} else if args[i] == constants.FlagIOU && i+1 < len(args) {
+			person = args[i+1]
+			hasIOU = true
 			i++
 		} else if args[i] == "--recurring" && i+1 < len(args) {
 			day, err := strconv.Atoi(args[i+1])
@@ -48,6 +54,13 @@ func HandleAdd(db *sql.DB, args []string) error {
 			hasRecurring = true
 			i++
 		}
+	}
+
+	if hasIOU && hasRecurring {
+		return fmt.Errorf(errIOURecurring, constants.FlagIOU)
+	}
+	if hasIOU {
+		return addWithIOU(db, verbAdd, fund, currency, amount, title, category, notes, person)
 	}
 
 	// If --recurring flag present, create recurring transaction + charge today

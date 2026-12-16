@@ -32,6 +32,13 @@ const (
 	answerYesLong      = "yes"
 )
 
+func rejectReserved(label string) error {
+	if label == constants.ExternalFund {
+		return fmt.Errorf("fund '%s' is reserved", label)
+	}
+	return nil
+}
+
 func HandleFund(db *sql.DB, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: pbank fund <add|rm|archive|unarchive|list>")
@@ -71,6 +78,9 @@ func HandleFund(db *sql.DB, args []string) error {
 }
 
 func fundAdd(db *sql.DB, label string) error {
+	if err := rejectReserved(label); err != nil {
+		return err
+	}
 	var archived bool
 	err := db.QueryRow("SELECT archived FROM funds WHERE label = ?", label).Scan(&archived)
 	if err != nil && err != sql.ErrNoRows {
@@ -122,6 +132,9 @@ func confirmErase(label string, txCount, recurringCount int) (bool, error) {
 }
 
 func fundRm(db *sql.DB, label string, force, yes bool) error {
+	if err := rejectReserved(label); err != nil {
+		return err
+	}
 	var fundID int
 	var archived bool
 	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
@@ -180,6 +193,9 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 }
 
 func fundArchive(db *sql.DB, label string) error {
+	if err := rejectReserved(label); err != nil {
+		return err
+	}
 	var fundID int
 	var archived bool
 	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
@@ -217,6 +233,9 @@ func fundArchive(db *sql.DB, label string) error {
 }
 
 func fundUnarchive(db *sql.DB, label string) error {
+	if err := rejectReserved(label); err != nil {
+		return err
+	}
 	var fundID int
 	var archived bool
 	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", label).Scan(&fundID, &archived)
@@ -244,10 +263,10 @@ func fundList(db *sql.DB, archived bool) error {
 		       COALESCE(SUM(CASE WHEN fb.amount != 0 THEN 1 ELSE 0 END), 0) as active_balances
 		FROM funds f
 		LEFT JOIN fund_balances fb ON f.id = fb.fund_id
-		WHERE f.archived = ?
+		WHERE f.archived = ? AND f.label != ?
 		GROUP BY f.id, f.label
 		ORDER BY f.label
-	`, archived)
+	`, archived, constants.ExternalFund)
 	if err != nil {
 		return err
 	}

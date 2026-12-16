@@ -77,6 +77,9 @@ func HandleRecurring(db *sql.DB, args []string) error {
 func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 	// Parse positional args
 	fundLabel := args[0]
+	if err := rejectReserved(fundLabel); err != nil {
+		return err
+	}
 	currency := strings.ToUpper(args[1])
 	amount, err := strconv.ParseFloat(args[2], 64)
 	if err != nil {
@@ -162,6 +165,10 @@ func recurringList(db *sql.DB, args []string) error {
 			statusFilter = args[i+1]
 			i++
 		}
+	}
+
+	if err := rejectReserved(fundFilter); err != nil {
+		return err
 	}
 
 	// Build query

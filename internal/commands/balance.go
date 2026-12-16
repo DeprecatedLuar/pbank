@@ -22,14 +22,18 @@ func HandleBalance(db *sql.DB, args []string) error {
 		}
 	}
 
+	if err := rejectReserved(fundFilter); err != nil {
+		return err
+	}
+
 	// Build query with filters
 	query := `
 		SELECT f.label, fb.currency, fb.amount
 		FROM fund_balances fb
 		JOIN funds f ON fb.fund_id = f.id
-		WHERE f.archived = 0
+		WHERE f.archived = 0 AND f.label != ?
 	`
-	var queryArgs []interface{}
+	queryArgs := []interface{}{constants.ExternalFund}
 
 	if fundFilter != "" {
 		query += " AND f.label = ?"

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/DeprecatedLuar/pbank/internal/constants"
 	_ "modernc.org/sqlite"
 )
 
@@ -118,6 +119,13 @@ func EnsureTables(db *sql.DB) error {
 		notes TEXT,
 		FOREIGN KEY (fund_id) REFERENCES funds(id) ON DELETE CASCADE
 	);
+
+	CREATE TABLE IF NOT EXISTS ious (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		person TEXT NOT NULL,
+		transaction_id INTEGER NOT NULL UNIQUE,
+		FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE CASCADE
+	);
 	`
 
 	_, err = db.Exec(schema)
@@ -135,6 +143,10 @@ func EnsureTables(db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("failed to add funds.archived column: %w", err)
 		}
+	}
+
+	if _, err = db.Exec(`INSERT OR IGNORE INTO funds (label) VALUES (?)`, constants.ExternalFund); err != nil {
+		return fmt.Errorf("failed to ensure %s fund: %w", constants.ExternalFund, err)
 	}
 	return nil
 }

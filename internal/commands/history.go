@@ -71,13 +71,17 @@ func listHistory(db *sql.DB, args []string) error {
 		}
 	}
 
+	if err := rejectReserved(fundFilter); err != nil {
+		return err
+	}
+
 	query := `
 		SELECT t.id, f.label, t.currency, t.date, t.title, t.amount, t.category
 		FROM transactions t
 		JOIN funds f ON t.fund_id = f.id
-		WHERE 1=1
+		WHERE f.label != ?
 	`
-	var queryArgs []interface{}
+	queryArgs := []interface{}{constants.ExternalFund}
 
 	if archived {
 		query += " AND f.archived = 1"

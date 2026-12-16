@@ -29,11 +29,16 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 		Usage("pbank fund <subcommand> [args]").
 		Section("Subcommands",
 			gohelp.Item("add <label>", "Create a new fund", "pbank fund add 'savings'"),
-			gohelp.Item("rm <label>", "Delete a fund (fails if it has transactions)", "pbank fund rm 'old-wallet'"),
-			gohelp.Item("rm <label> --force", "Delete a fund and all its transactions and balances", "pbank fund rm 'temp' --force"),
+			gohelp.Item("rm <label>", "Delete an empty fund (fails if it has transactions or recurring items)", "pbank fund rm 'old-wallet'"),
+			gohelp.Item("rm <label> -f", "Erase a fund and everything in it; asks for confirmation", "pbank fund rm 'temp' -f"),
+			gohelp.Item("rm <label> -fy", "Erase without asking", "pbank fund rm 'temp' -fy"),
+			gohelp.Item("archive <label>", "Hide a fund with zero balances, keeping its history", "pbank fund archive 'old-wallet'"),
+			gohelp.Item("unarchive <label>", "Restore an archived fund", "pbank fund unarchive 'old-wallet'"),
 			gohelp.Item("list", "Show all funds with balance summary", "pbank fund list"),
+			gohelp.Item("list --archived", "Show archived funds", "pbank fund list --archived"),
 		).
 		Text("Funds are containers for money. Think of them as accounts, wallets, or budget categories.").
+		Text("Use archive for accounts you closed; use rm only for funds created by mistake.").
 		Text("Each fund can hold balances in multiple currencies independently.")
 
 	transactions := gohelp.NewPage("transactions", "track money movements").
@@ -57,6 +62,7 @@ func buildHelp() (*gohelp.Page, []*gohelp.Page) {
 			gohelp.Item("history --currency <code>", "Filter by currency", "pbank history --currency BTC"),
 			gohelp.Item("history --since <date>", "Show transactions from date onward (YYYY-MM-DD)", "pbank history --since 2026-05-01"),
 			gohelp.Item("history --category <cat>", "Filter by category", "pbank history --category food"),
+			gohelp.Item("history --archived", "Show transactions of archived funds only", "pbank history --archived"),
 			gohelp.Item("history undo <id>", "Delete transaction and revert balance changes", "pbank history undo 31"),
 		).
 		Text("Filters can be combined: pbank history --fund wallet --currency USD --since 2026-01-01 --limit 20")

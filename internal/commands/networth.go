@@ -74,7 +74,7 @@ func HandleNetworth(db *sql.DB, args []string) error {
 		SELECT f.label, fb.currency, fb.amount
 		FROM fund_balances fb
 		JOIN funds f ON fb.fund_id = f.id
-		WHERE fb.amount != 0
+		WHERE fb.amount != 0 AND f.archived = 0
 		ORDER BY f.label, fb.currency
 	`)
 	if err != nil {

@@ -102,8 +102,12 @@ func recurringAdd(db *sql.DB, args []string, chargeToday bool) error {
 
 	// Resolve fund_id
 	var fundID int
-	if err := db.QueryRow("SELECT id FROM funds WHERE label = ?", fundLabel).Scan(&fundID); err != nil {
+	var archived bool
+	if err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", fundLabel).Scan(&fundID, &archived); err != nil {
 		return fmt.Errorf("fund '%s' not found", fundLabel)
+	}
+	if archived {
+		return fmt.Errorf("fund '%s' is archived", fundLabel)
 	}
 
 	// Calculate initial next_billing

@@ -10,6 +10,8 @@ const (
 	initialBalance = 0
 )
 
+const errTxArchivedFund = "transaction %d belongs to archived fund '%s'"
+
 const (
 	fieldTitle    = "title"
 	fieldCategory = "category"
@@ -19,11 +21,15 @@ const (
 
 func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, category, notes, date string) error {
 	var fundID int
-	err := db.QueryRow("SELECT id FROM funds WHERE label = ?", fundLabel).Scan(&fundID)
+	var archived bool
+	err := db.QueryRow("SELECT id, archived FROM funds WHERE label = ?", fundLabel).Scan(&fundID, &archived)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("fund '%s' not found", fundLabel)
 	} else if err != nil {
 		return err
+	}
+	if archived {
+		return fmt.Errorf("fund '%s' is archived", fundLabel)
 	}
 
 	tx, err := db.Begin()
@@ -82,12 +88,21 @@ func UpdateAmount(db *sql.DB, txID int, newAmount float64) error {
 
 	var oldAmount float64
 	var fundID int
-	var currency string
-	err = tx.QueryRow("SELECT amount, fund_id, currency FROM transactions WHERE id = ?", txID).Scan(&oldAmount, &fundID, &currency)
+	var currency, fundLabel string
+	var archived bool
+	err = tx.QueryRow(`
+		SELECT t.amount, t.fund_id, t.currency, f.label, f.archived
+		FROM transactions t
+		JOIN funds f ON t.fund_id = f.id
+		WHERE t.id = ?
+	`, txID).Scan(&oldAmount, &fundID, &currency, &fundLabel, &archived)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("transaction %d not found", txID)
 	} else if err != nil {
 		return err
+	}
+	if archived {
+		return fmt.Errorf(errTxArchivedFund, txID, fundLabel)
 	}
 
 	diff := newAmount - oldAmount
@@ -152,12 +167,21 @@ func Undo(db *sql.DB, txID int) error {
 
 	var amount float64
 	var fundID int
-	var currency, title string
-	err = tx.QueryRow("SELECT amount, fund_id, currency, title FROM transactions WHERE id = ?", txID).Scan(&amount, &fundID, &currency, &title)
+	var currency, title, fundLabel string
+	var archived bool
+	err = tx.QueryRow(`
+		SELECT t.amount, t.fund_id, t.currency, t.title, f.label, f.archived
+		FROM transactions t
+		JOIN funds f ON t.fund_id = f.id
+		WHERE t.id = ?
+	`, txID).Scan(&amount, &fundID, &currency, &title, &fundLabel, &archived)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("transaction %d not found", txID)
 	} else if err != nil {
 		return err
+	}
+	if archived {
+		return fmt.Errorf(errTxArchivedFund, txID, fundLabel)
 	}
 
 	_, err = tx.Exec("DELETE FROM transactions WHERE id = ?", txID)

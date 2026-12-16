@@ -27,7 +27,7 @@ func HandleBalance(db *sql.DB, args []string) error {
 		SELECT f.label, fb.currency, fb.amount
 		FROM fund_balances fb
 		JOIN funds f ON fb.fund_id = f.id
-		WHERE 1=1  -- Base condition for dynamic filter building
+		WHERE f.archived = 0
 	`
 	var queryArgs []interface{}
 

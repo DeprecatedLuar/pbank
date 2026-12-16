@@ -9,4 +9,5 @@ const (
 	FlagSince    = "--since"
 	FlagLimit    = "--limit"
 	FlagAll      = "--all"
+	FlagArchived = "--archived"
 )

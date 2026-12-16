@@ -41,6 +41,7 @@ func HandleHistory(db *sql.DB, args []string) error {
 
 func listHistory(db *sql.DB, args []string) error {
 	var fundFilter, currencyFilter, sinceFilter, categoryFilter string
+	var archived bool
 	limit := defaultHistLimit
 
 	for i := 0; i < len(args); i++ {
@@ -65,6 +66,8 @@ func listHistory(db *sql.DB, args []string) error {
 			i++
 		} else if args[i] == constants.FlagAll {
 			limit = unlimitedHistory
+		} else if args[i] == constants.FlagArchived {
+			archived = true
 		}
 	}
 
@@ -76,6 +79,11 @@ func listHistory(db *sql.DB, args []string) error {
 	`
 	var queryArgs []interface{}
 
+	if archived {
+		query += " AND f.archived = 1"
+	} else if fundFilter == "" {
+		query += " AND f.archived = 0"
+	}
 	if fundFilter != "" {
 		query += " AND f.label = ?"
 		queryArgs = append(queryArgs, fundFilter)

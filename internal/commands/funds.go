@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
+	"github.com/DeprecatedLuar/pbank/internal/constants"
 	"golang.org/x/term"
 )
 
@@ -62,7 +64,7 @@ func HandleFund(db *sql.DB, args []string) error {
 		}
 		return fundUnarchive(db, args[1])
 	case "list", "ls":
-		return fundList(db)
+		return fundList(db, slices.Contains(args[1:], constants.FlagArchived))
 	default:
 		return fmt.Errorf("unknown subcommand: %s", subcmd)
 	}
@@ -227,16 +229,17 @@ func fundUnarchive(db *sql.DB, label string) error {
 	return nil
 }
 
-func fundList(db *sql.DB) error {
+func fundList(db *sql.DB, archived bool) error {
 	rows, err := db.Query(`
 		SELECT f.id, f.label,
 		       COUNT(DISTINCT fb.currency) as currencies,
 		       COALESCE(SUM(CASE WHEN fb.amount != 0 THEN 1 ELSE 0 END), 0) as active_balances
 		FROM funds f
 		LEFT JOIN fund_balances fb ON f.id = fb.fund_id
+		WHERE f.archived = ?
 		GROUP BY f.id, f.label
 		ORDER BY f.label
-	`)
+	`, archived)
 	if err != nil {
 		return err
 	}
@@ -259,7 +262,11 @@ func fundList(db *sql.DB) error {
 	w.Flush()
 
 	if count == 0 {
-		fmt.Println("No funds found")
+		if archived {
+			fmt.Println("No archived funds")
+		} else {
+			fmt.Println("No funds found")
+		}
 	}
 	return nil
 }

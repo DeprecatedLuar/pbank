@@ -15,6 +15,7 @@ const (
 	answerYes     = "y"
 	answerYesLong = "yes"
 	promptSuffix  = " [y/N]: "
+	msgAborted    = "Aborted"
 )
 
 // confirm asks prompt on the terminal; it returns refusal as an error when no answer can be given.

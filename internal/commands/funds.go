@@ -26,7 +26,7 @@ const (
 
 func rejectReserved(label string) error {
 	if label == constants.ExternalFund {
-		return fmt.Errorf("fund '%s' is reserved", label)
+		return fmt.Errorf(constants.ErrFundReserved, label)
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 			return err
 		}
 		if !confirmed {
-			fmt.Println("Aborted")
+			fmt.Println(msgAborted)
 			return nil
 		}
 	}

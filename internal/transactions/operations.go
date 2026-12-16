@@ -27,7 +27,7 @@ const (
 
 func AddMoney(db *sql.DB, fundLabel, currency string, amount float64, title, category, notes, date string) error {
 	if fundLabel == constants.ExternalFund {
-		return fmt.Errorf("fund '%s' is reserved", fundLabel)
+		return fmt.Errorf(constants.ErrFundReserved, fundLabel)
 	}
 	fundID, err := lookupFund(db, fundLabel)
 	if err != nil {

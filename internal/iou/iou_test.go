@@ -31,25 +31,6 @@ func TestCrosses(t *testing.T) {
 	}
 }
 
-func TestRound(t *testing.T) {
-	tests := []struct {
-		in, want float64
-	}{
-		{0.1 + 0.2, 0.3},
-		{0.1 + 0.2 - 0.3, 0},
-		{1e-9, 0},
-		{-1e-9, 0},
-		{1.123456789, 1.12345679},
-		{-2.5, -2.5},
-		{100, 100},
-	}
-	for _, tt := range tests {
-		if got := Round(tt.in); got != tt.want {
-			t.Errorf("Round(%v) = %v, want %v", tt.in, got, tt.want)
-		}
-	}
-}
-
 func TestValidatePerson(t *testing.T) {
 	tests := []struct {
 		name    string

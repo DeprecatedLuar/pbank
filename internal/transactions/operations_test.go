@@ -9,6 +9,7 @@ import (
 
 	"github.com/DeprecatedLuar/pbank/internal/db"
 	"github.com/DeprecatedLuar/pbank/internal/iou"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 	"github.com/DeprecatedLuar/pbank/internal/transactions"
 )
 
@@ -217,7 +218,7 @@ func TestAddIOU(t *testing.T) {
 	addIOU(t, conn, "wallet", -0.1, "ana")
 	addIOU(t, conn, "wallet", -0.2, "ana")
 	addIOU(t, conn, "wallet", 0.3, "ana")
-	if got := iou.Round(iouBalance(t, conn, "ana")); got != 0 {
+	if got := money.RoundMax(iouBalance(t, conn, "ana")); got != 0 {
 		t.Errorf("after 0.1+0.2-0.3: iou balance = %v, want 0", got)
 	}
 	addIOU(t, conn, "wallet", 5, "ana")

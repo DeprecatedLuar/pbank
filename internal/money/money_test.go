@@ -64,6 +64,34 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestRoundMax(t *testing.T) {
+	tests := []struct {
+		in, want float64
+	}{
+		{0.1 + 0.2, 0.3},
+		{0.1 + 0.2 - 0.3, 0},
+		{1e-9, 0},
+		{-1e-9, 0},
+		{1.123456789, 1.12345679},
+		{-2.5, -2.5},
+		{100, 100},
+	}
+	for _, tt := range tests {
+		if got := RoundMax(tt.in); got != tt.want {
+			t.Errorf("RoundMax(%v) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestArg(t *testing.T) {
+	if got := Arg(-20); got != "-20" {
+		t.Errorf("Arg(-20) = %s, want -20", got)
+	}
+	if got := Arg(0.00012345); got != "0.00012345" {
+		t.Errorf("Arg(0.00012345) = %s, want 0.00012345", got)
+	}
+}
+
 func TestRound(t *testing.T) {
 	if got := Round(0.003, "BRL"); got != 0 {
 		t.Errorf("Round(0.003, BRL) = %v, want 0", got)

@@ -150,7 +150,7 @@ func recurringDeduct(db *sql.DB, args []string, chargeToday bool) error {
 	if err != nil {
 		return err
 	}
-	args[2] = strconv.FormatFloat(-amount, 'f', -1, 64) // Negate for deduct
+	args[2] = money.Arg(-amount) // Negate for deduct
 
 	return recurringAdd(db, args, chargeToday)
 }

@@ -46,22 +46,20 @@ const (
 	errAmountInvalid   = "invalid amount: %w"
 	errAmountNotFinite = "invalid amount: must be finite"
 
-	msgNoOpenIOUs     = "No open IOUs"
-	promptForgiveAll  = "Forgive all: %s?"
-	fmtPersonHeader   = "%s:\n"
-	fmtBalanceLine    = "  %s: %s\n"
-	headerIOUGet      = "ID\tDate\tFund\tCurrency\tAmount\tBalance\tTitle"
-	fmtIOUGetRow      = "%d\t%s\t%s\t%s\t%s\t%s\t%s\n"
-	fmtOwesYou        = "%s owes you %s %s"
-	fmtYouOwe         = "you owe %s %s %s"
-	fmtSettled        = "%s is settled in %s"
-	fmtOwesYouOnly    = "%s owes you only %s %s"
-	fmtYouOweOnly     = "you owe %s only %s %s"
-	fmtSplitError     = "%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed"
-	fmtSplitLine      = "  pbank %s %s %s %s '%s' %s %s"
-	floatBits         = 64
-	formatFloatNoExpo = 'f'
-	formatFloatMinPrc = -1
+	msgNoOpenIOUs    = "No open IOUs"
+	promptForgiveAll = "Forgive all: %s?"
+	fmtPersonHeader  = "%s:\n"
+	fmtBalanceLine   = "  %s: %s\n"
+	headerIOUGet     = "ID\tDate\tFund\tCurrency\tAmount\tBalance\tTitle"
+	fmtIOUGetRow     = "%d\t%s\t%s\t%s\t%s\t%s\t%s\n"
+	fmtOwesYou       = "%s owes you %s %s"
+	fmtYouOwe        = "you owe %s %s %s"
+	fmtSettled       = "%s is settled in %s"
+	fmtOwesYouOnly   = "%s owes you only %s %s"
+	fmtYouOweOnly    = "you owe %s only %s %s"
+	fmtSplitError    = "%s: this would flip the balance. Split it:\n%s\n%s\ndrop %s on the second if it is not owed"
+	fmtSplitLine     = "  pbank %s %s %s %s '%s' %s %s"
+	floatBits        = 64
 )
 
 // HandleIOU dispatches the iou subcommands.
@@ -93,8 +91,8 @@ func iouLs(db *sql.DB) error {
 		FROM ious i
 		JOIN transactions t ON t.id = i.transaction_id
 		GROUP BY i.person, t.currency
-		HAVING ROUND(bal, 8) != 0
-		ORDER BY i.person, t.currency`)
+		HAVING ROUND(bal, ?) != 0
+		ORDER BY i.person, t.currency`, money.MaxDecimals)
 	if err != nil {
 		return err
 	}
@@ -194,7 +192,7 @@ func iouForgive(db *sql.DB, args []string) error {
 		if !positiveFinite(amount) {
 			return fmt.Errorf(errIOUAmount, subForgive)
 		}
-		if iou.Round(amount) > iou.Round(owed) {
+		if money.RoundMax(amount) > money.RoundMax(owed) {
 			return errors.New(describeOnly(person, currency, balance))
 		}
 	} else {
@@ -295,14 +293,10 @@ func splitError(verb, fund, currency string, amount float64, title string, cross
 	rest := amount - settle
 	quoted := strings.ReplaceAll(title, shellQuote, shellQuoteEsc)
 	line := func(x float64) string {
-		return fmt.Sprintf(fmtSplitLine, verb, fund, currency, formatAmount(x, currency), quoted, constants.FlagIOU, cross.Person)
+		return fmt.Sprintf(fmtSplitLine, verb, fund, currency, money.Arg(money.Round(x, currency)), quoted, constants.FlagIOU, cross.Person)
 	}
 	return fmt.Errorf(fmtSplitError,
 		describeIOU(cross.Person, cross.Currency, cross.Balance), line(settle), line(rest), constants.FlagIOU)
-}
-
-func formatAmount(x float64, currency string) string {
-	return strconv.FormatFloat(money.Round(x, currency), formatFloatNoExpo, formatFloatMinPrc, floatBits)
 }
 
 func positiveFinite(amount float64) bool {

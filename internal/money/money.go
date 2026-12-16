@@ -9,8 +9,9 @@ import (
 	"golang.org/x/text/currency"
 )
 
-// maxDecimals is the precision for currencies outside ISO 4217, such as crypto.
-const maxDecimals = 8
+// MaxDecimals is the precision for currencies outside ISO 4217, such as crypto,
+// and the precision at which float arithmetic noise is discarded.
+const MaxDecimals = 8
 
 const (
 	floatBits          = 64
@@ -34,29 +35,38 @@ func Round(x float64, code string) float64 {
 	return roundTo(x, precision(code))
 }
 
+// RoundMax rounds x to MaxDecimals, discarding float arithmetic noise.
+func RoundMax(x float64) float64 {
+	return roundTo(x, MaxDecimals)
+}
+
+// Arg renders x as a command-line amount: no exponent, no trailing zeros.
+func Arg(x float64) string {
+	return strconv.FormatFloat(x, formatFloatNoExpo, formatFloatMinPrc, floatBits)
+}
+
 // Format renders x for display: fixed decimals for ISO currencies, trimmed otherwise.
 func Format(x float64, code string) string {
 	if decimals, ok := Decimals(code); ok {
 		return strconv.FormatFloat(roundTo(x, decimals), formatFloatNoExpo, decimals, floatBits)
 	}
-	return strconv.FormatFloat(roundTo(x, maxDecimals), formatFloatNoExpo, formatFloatMinPrc, floatBits)
+	return Arg(RoundMax(x))
 }
 
 // Validate rejects amounts with more decimals than an ISO currency allows.
 func Validate(x float64, code string) error {
 	decimals, ok := Decimals(code)
-	if !ok || roundTo(x, decimals) == roundTo(x, maxDecimals) {
+	if !ok || roundTo(x, decimals) == RoundMax(x) {
 		return nil
 	}
-	return fmt.Errorf(errTooManyDecimals, code, decimals,
-		strconv.FormatFloat(x, formatFloatNoExpo, formatFloatMinPrc, floatBits))
+	return fmt.Errorf(errTooManyDecimals, code, decimals, Arg(x))
 }
 
 func precision(code string) int {
 	if decimals, ok := Decimals(code); ok {
 		return decimals
 	}
-	return maxDecimals
+	return MaxDecimals
 }
 
 func roundTo(x float64, decimals int) float64 {

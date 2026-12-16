@@ -3,13 +3,10 @@ package iou
 import (
 	"database/sql"
 	"fmt"
-	"math"
 	"regexp"
 
 	"github.com/DeprecatedLuar/pbank/internal/money"
 )
-
-const zeroRound = 8
 
 var personPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
@@ -53,7 +50,7 @@ func Balance(q Querier, person, currency string) (float64, error) {
 
 // Crosses reports whether before and after are strictly opposite in sign.
 func Crosses(before, after float64) bool {
-	b, a := Round(before), Round(after)
+	b, a := money.RoundMax(before), money.RoundMax(after)
 	return (b > 0 && a < 0) || (b < 0 && a > 0)
 }
 
@@ -72,10 +69,4 @@ func LinkedPerson(q Querier, txID int) (person string, linked bool, err error) {
 		return "", false, fmt.Errorf("failed to read iou link: %w", err)
 	}
 	return person, true, nil
-}
-
-// Round rounds x to the precision used for IOU zero tests.
-func Round(x float64) float64 {
-	scale := math.Pow10(zeroRound)
-	return math.Round(x*scale) / scale
 }

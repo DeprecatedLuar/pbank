@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 	"github.com/DeprecatedLuar/pbank/internal/transactions"
 )
 
@@ -70,7 +71,7 @@ func HandleAdd(db *sql.DB, args []string) error {
 	if hasRecurring {
 		// Build args for RecurringAddWithCharge
 		recurringArgs := []string{
-			fund, currency, strconv.FormatFloat(amount, 'f', -1, 64),
+			fund, currency, money.Arg(amount),
 			title, strconv.Itoa(recurringDay),
 		}
 		if category != "" {

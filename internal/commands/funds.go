@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/DeprecatedLuar/pbank/internal/constants"
+	"github.com/DeprecatedLuar/pbank/internal/money"
 )
 
 // Fund command constants
@@ -16,7 +17,6 @@ const (
 	minArgsFundAdd     = 2
 	minArgsFundRm      = 2
 	minArgsFundArchive = 2
-	zeroBalanceRound   = 8
 	flagForce          = "--force"
 	flagForceShort     = "-f"
 	flagForceYes       = "-fy"
@@ -123,7 +123,7 @@ func rejectIOULinked(q rowsQuerier, label string, fundID int) error {
 			HAVING ROUND(net, ?) != 0
 		)
 		ORDER BY person
-	`, fundID, zeroBalanceRound)
+	`, fundID, money.MaxDecimals)
 	if err != nil {
 		return err
 	}
@@ -249,7 +249,7 @@ func fundArchive(db *sql.DB, label string) error {
 	}
 
 	var nonZero, recurringCount int
-	err = db.QueryRow("SELECT COUNT(*) FROM fund_balances WHERE fund_id = ? AND ROUND(amount, ?) != 0", fundID, zeroBalanceRound).Scan(&nonZero)
+	err = db.QueryRow("SELECT COUNT(*) FROM fund_balances WHERE fund_id = ? AND ROUND(amount, ?) != 0", fundID, money.MaxDecimals).Scan(&nonZero)
 	if err != nil {
 		return err
 	}

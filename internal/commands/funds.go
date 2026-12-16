@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
+
+	"golang.org/x/term"
 )
 
 // Fund command constants
@@ -20,7 +22,6 @@ const (
 	flagForceYes    = "-fy"
 	flagYesForce    = "-yf"
 	tabWriterPad    = 2
-	nullDevicePath  = "/dev/null"
 )
 
 func HandleFund(db *sql.DB, args []string) error {
@@ -76,26 +77,11 @@ func parseRmFlags(args []string) (force, yes bool, err error) {
 	return force, yes, nil
 }
 
-func stdinIsTerminal() (bool, error) {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false, fmt.Errorf("failed to inspect stdin: %w", err)
-	}
-	if info.Mode()&os.ModeCharDevice == 0 {
-		return false, nil
-	}
-	devNull, err := os.Stat(nullDevicePath)
-	if err != nil {
-		return false, fmt.Errorf("failed to inspect %s: %w", nullDevicePath, err)
-	}
-	return !os.SameFile(info, devNull), nil
-}
-
 func confirmErase(label string, txCount int) (bool, error) {
 	fmt.Printf("Erase fund '%s' and its %d transactions, balances and recurring items? [y/N]: ", label, txCount)
 	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil && answer == "" {
-		return false, fmt.Errorf("failed to read confirmation: %w", err)
+		return false, fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
 	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":
@@ -128,11 +114,7 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 			return fmt.Errorf("fund '%s' has %d transactions and %d recurring items. Use 'pbank fund archive %s' to hide it, or %s to erase it", label, txCount, recurringCount, label, flagForce)
 		}
 	} else if !yes {
-		isTerminal, err := stdinIsTerminal()
-		if err != nil {
-			return err
-		}
-		if !isTerminal {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return fmt.Errorf("refusing to erase fund '%s' without confirmation: add %s", label, flagYes)
 		}
 		confirmed, err := confirmErase(label, txCount)
@@ -153,7 +135,7 @@ func fundRm(db *sql.DB, label string, force, yes bool) error {
 	if force {
 		fmt.Printf("Fund '%s' erased (with all balances, transactions and recurring items)\n", label)
 	} else {
-		fmt.Printf("Fund '%s' erased\n", label)
+		fmt.Printf("Fund '%s' deleted\n", label)
 	}
 	return nil
 }

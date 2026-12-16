@@ -31,8 +31,12 @@ type dueRecurring struct {
 // ProcessDueTransactions finds and processes all recurring transactions
 // where next_billing <= today.
 func ProcessDueTransactions(db *sql.DB) error {
-	today := time.Now()
-	todayStr := today.Format(dateFormat)
+	todayStr := time.Now().Format(dateFormat)
+	// Parsed the same way as next_billing so both sides are dates at UTC midnight.
+	today, err := time.Parse(dateFormat, todayStr)
+	if err != nil {
+		return fmt.Errorf("parse today: %w", err)
+	}
 
 	// Query active recurring transactions due for processing
 	query := `
